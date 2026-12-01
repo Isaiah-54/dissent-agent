@@ -39,7 +39,7 @@ function iconBytes() {
 
 async function getClient() {
   if (DEV) {
-    const { devClient } = await import("../test/dev-client.mjs");
+    const { devClient } = await import("../coingecko/dev-client.mjs");
     return devClient;
   }
   return createClient();

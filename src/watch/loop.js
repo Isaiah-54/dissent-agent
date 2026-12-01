@@ -6,7 +6,7 @@
 // or the 24/7 runner) calls this on a schedule; the loop itself is stateless
 // apart from the snapshot file.
 //
-// --dev uses the GeckoTerminal dev client (test/dev-client.mjs). The
+// --dev uses the GeckoTerminal dev client (src/coingecko/dev-client.mjs). The
 // product path uses the CoinGecko client and needs COINGECKO_API_KEY.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { investigate } from "../agent/dissent.js";
@@ -22,7 +22,7 @@ if (!mint) {
 
 let client;
 if (dev) {
-  ({ devClient: client } = await import("../../test/dev-client.mjs"));
+  ({ devClient: client } = await import("../coingecko/dev-client.mjs"));
 } else {
   const { createClient } = await import("../coingecko/client.js");
   client = createClient();
