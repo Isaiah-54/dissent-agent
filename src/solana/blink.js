@@ -27,7 +27,7 @@ export function buildActionGet({ mint, symbol, pct = 50, baseUrl }) {
   return {
     type: "action",
     icon: `${baseUrl}/icon.png`,
-    title: `Derisk ${symbol ?? mint.slice(0, 8)} — Dissent`,
+    title: `Derisk ${symbol ?? mint.slice(0, 8)} · Dissent`,
     description: `Dissent flagged this token. Sell ${pct}% of your position to USDC in one click. You sign in your own wallet; nothing moves without you.`,
     label: `Derisk ${pct}% to USDC`,
     links: {

@@ -12,7 +12,7 @@ export function publishVerdict(verdict) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const slug = (verdict.figures?.symbol || verdict.mint.slice(0, 8)).toLowerCase();
   const file = `${slug}-${stamp}`;
-  const md = `# Dissent verdict — ${verdict.figures?.name ?? verdict.mint}\n\n${renderVerdict(verdict)}\n`;
+  const md = `# Dissent verdict: ${verdict.figures?.name ?? verdict.mint}\n\n${renderVerdict(verdict)}\n`;
   try {
     mkdirSync("verdicts", { recursive: true });
     writeFileSync(`verdicts/${file}.md`, md);

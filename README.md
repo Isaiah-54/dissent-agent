@@ -53,7 +53,7 @@ history stay local; nothing secret is committed.
 
 Live demo running on local dev (Pro data, 1 Dec 2026, redesigned frontend):
 
-![Dissent landing — paste a Solana token mint, How it works below](docs/screenshots/01-landing.png)
+![Dissent landing — paste a Solana token mint](docs/screenshots/01-landing.png)
 ![Dissent verdict for BONK — live Pro figures, every number cited](docs/screenshots/02-verdict-bonk.png)
 
 ## What it is not

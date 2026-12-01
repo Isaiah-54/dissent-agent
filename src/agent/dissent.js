@@ -153,7 +153,7 @@ export async function investigate(client, mint) {
   if (figures.noExitRoute) {
     risks.push({
       rank: 0,
-      title: "No way out right now — no route to sell",
+      title: "No way out right now: no route to sell",
       figures: [
         { label: "Jupiter quote for $1,000", value: "no routes found", source: "jupiter/quote" },
         { label: "deepest pool liquidity", value: `$${Math.round(figures.liquidityUsd ?? 0)}`, source: figures.liquiditySource ?? "token" },
@@ -187,7 +187,7 @@ export async function investigate(client, mint) {
     risks.push({
       rank: 0,
       title: "A few wallets own most of it",
-      figures: [{ label: "top-10 share", value: `${figures.top10SharePct}%`, source: "top_holders" }],
+      figures: [{ label: "top 10 share", value: `${figures.top10SharePct}%`, source: "top_holders" }],
     });
   }
   risks.forEach((r, i) => (r.rank = i + 1));

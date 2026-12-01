@@ -18,7 +18,7 @@ import { buildActionGet, buildDeriskTx } from "../solana/blink.js";
 import { createClient } from "../coingecko/client.js";
 import { investigate } from "../agent/dissent.js";
 import { publishVerdict } from "../agent/publish.js";
-import { landingPage, verdictPage, verdictTextPage, errorPage } from "./pages.js";
+import { landingPage, howItWorksPage, verdictPage, verdictTextPage, errorPage } from "./pages.js";
 import { iconBuffer } from "./icon.js";
 
 const RPC_URL = process.env.SOLANA_RPC || "https://api.mainnet-beta.solana.com";
@@ -62,19 +62,31 @@ function sendHtml(res, code, html) {
 
 export async function handleRequest(req, res) {
   const url = new URL(req.url, baseUrl(req));
+  // Routing: Vercel rewrites invoke the function at /api/app, so the
+  // original path arrives in the __path query param (see vercel.json).
+  // Locally there is no rewrite, so the path is req.url itself. A bare
+  // /api/app (a direct visit, or a rewrite that lost its param) shows the
+  // landing page, never a bare JSON error.
+  const routed = url.searchParams.get("__path");
+  let pathname = routed ? new URL(routed, baseUrl(req)).pathname : url.pathname;
+  if (pathname === "/api/app") pathname = "/";
   try {
-    if (url.pathname === "/" && req.method === "GET") {
+    if (pathname === "/" && req.method === "GET") {
       return sendHtml(res, 200, landingPage());
     }
 
-    if (url.pathname === "/icon.png" || url.pathname === "/favicon.ico") {
+    if (pathname === "/how-it-works" && req.method === "GET") {
+      return sendHtml(res, 200, howItWorksPage());
+    }
+
+    if (pathname === "/icon.png" || pathname === "/favicon.ico") {
       if (req.method !== "GET") return send(res, 404, JSON.stringify({ error: "not found" }));
       const icon = iconBytes();
       if (!icon) return send(res, 404, JSON.stringify({ error: "not found" }));
       return send(res, 200, icon, "image/png");
     }
 
-    if (url.pathname === "/investigate" && req.method === "GET") {
+    if (pathname === "/investigate" && req.method === "GET") {
       const mint = url.searchParams.get("mint");
       if (!mint) return sendHtml(res, 400, errorPage(400, "No token given", "Paste a Solana token mint on the home page and Dissent will argue against buying it."));
       const verdict = await investigate(await getClient(), mint);
@@ -91,8 +103,8 @@ export async function handleRequest(req, res) {
       return sendHtml(res, 200, verdictPage(verdict, { shareUrl: pub.url, blink }));
     }
 
-    if (url.pathname.startsWith("/verdict/") && req.method === "GET") {
-      const file = url.pathname.slice("/verdict/".length).replace(/[^a-zA-Z0-9._-]/g, "");
+    if (pathname.startsWith("/verdict/") && req.method === "GET") {
+      const file = pathname.slice("/verdict/".length).replace(/[^a-zA-Z0-9._-]/g, "");
       const root = rootDir();
       const jsonPath = path.join(root, "verdicts", `${file}.json`);
       const mdPath = path.join(root, "verdicts", `${file}.md`);
@@ -112,7 +124,7 @@ export async function handleRequest(req, res) {
       return sendHtml(res, 404, errorPage(404, "Verdict not found", "That verdict does not exist, or it was published on another deployment. Run a fresh investigation from the home page."));
     }
 
-    if (url.pathname === "/api/actions/derisk") {
+    if (pathname === "/api/actions/derisk") {
       const mint = url.searchParams.get("mint");
       const pct = Number(url.searchParams.get("pct") || 50);
       if (!mint) return send(res, 400, JSON.stringify({ error: "missing mint" }));
@@ -146,15 +158,15 @@ export async function handleRequest(req, res) {
       }
     }
 
-    if (url.pathname.startsWith("/api/")) {
+    if (pathname.startsWith("/api/")) {
       return send(res, 404, JSON.stringify({ error: "not found" }));
     }
     return sendHtml(res, 404, errorPage(404, "Page not found", "That page does not exist. Start again from the home page."));
   } catch (e) {
     console.error("[dissent] handler error:", String(e).slice(0, 300));
-    if (url.pathname.startsWith("/api/")) {
+    if (pathname.startsWith("/api/")) {
       return send(res, 500, JSON.stringify({ error: "Something went wrong. Please try again." }));
     }
-    return sendHtml(res, 500, errorPage(500, "Something went wrong", "Dissent hit an error. Please try again — if it keeps happening, the live data services may be busy."));
+    return sendHtml(res, 500, errorPage(500, "Something went wrong", "Dissent hit an error. Please try again. If it keeps happening, the live data services may be busy."));
   }
 }
