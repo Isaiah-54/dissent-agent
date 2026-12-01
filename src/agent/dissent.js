@@ -96,7 +96,7 @@ export async function investigate(client, mint) {
     : null;
   if (Array.isArray(rows)) {
     const top10 = rows.slice(0, 10).reduce((s, h) => s + Number(h?.percentage ?? h?.attributes?.percentage ?? 0), 0);
-    figures.top10SharePct = top10 || null;
+    figures.top10SharePct = top10 ? Math.round(top10 * 100) / 100 : null;
     figures.holderCount = rows.length || null;
   } else {
     couldNotVerify.push(`top holders (endpoint returned ${holders?.status ?? "?"})`);

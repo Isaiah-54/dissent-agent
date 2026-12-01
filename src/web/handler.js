@@ -1,0 +1,160 @@
+// Dissent request handler — shared by the local dev server (src/server.js)
+// and the Vercel serverless entry (api/app.js). Both give it a Node-style
+// (req, res); it answers with HTML pages for browsers and JSON for the
+// Blink API routes.
+//
+// Routes:
+//   GET  /                                  landing
+//   GET  /investigate?mint=                 run the investigation, show the verdict
+//   GET  /verdict/<file>                    a published verdict
+//   GET  /icon.png  |  /favicon.ico         the Dissent mark
+//   GET  /api/actions/derisk?mint=&pct=    Blink action metadata
+//   POST /api/actions/derisk?mint=&pct=    Blink action: returns the swap tx
+// The server never holds a key and never signs anything.
+import { readFileSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildActionGet, buildDeriskTx } from "../solana/blink.js";
+import { createClient } from "../coingecko/client.js";
+import { investigate } from "../agent/dissent.js";
+import { publishVerdict } from "../agent/publish.js";
+import { landingPage, verdictPage, verdictTextPage, errorPage } from "./pages.js";
+import { iconBuffer } from "./icon.js";
+
+const RPC_URL = process.env.SOLANA_RPC || "https://api.mainnet-beta.solana.com";
+const DEV = process.env.DISSENT_DEV === "1";
+
+// Project root: the working directory when run locally; the module's own
+// location as a fallback (Vercel bundles preserve relative paths).
+function rootDir() {
+  if (existsSync(path.join(process.cwd(), "package.json"))) return process.cwd();
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+}
+
+// The Dissent mark is embedded in code (src/web/icon.js, base64) so the
+// icon ships with the text-only push and works on Vercel without a file.
+function iconBytes() {
+  return iconBuffer();
+}
+
+async function getClient() {
+  if (DEV) {
+    const { devClient } = await import("../test/dev-client.mjs");
+    return devClient;
+  }
+  return createClient();
+}
+
+function baseUrl(req) {
+  const host = req.headers.host || "localhost";
+  const proto = req.headers["x-forwarded-proto"] || "http";
+  return `${proto}://${host}`;
+}
+
+function send(res, code, body, type = "application/json") {
+  res.writeHead(code, { "content-type": type });
+  res.end(body);
+}
+
+function sendHtml(res, code, html) {
+  send(res, code, html, "text/html; charset=utf-8");
+}
+
+export async function handleRequest(req, res) {
+  const url = new URL(req.url, baseUrl(req));
+  try {
+    if (url.pathname === "/" && req.method === "GET") {
+      return sendHtml(res, 200, landingPage());
+    }
+
+    if (url.pathname === "/icon.png" || url.pathname === "/favicon.ico") {
+      if (req.method !== "GET") return send(res, 404, JSON.stringify({ error: "not found" }));
+      const icon = iconBytes();
+      if (!icon) return send(res, 404, JSON.stringify({ error: "not found" }));
+      return send(res, 200, icon, "image/png");
+    }
+
+    if (url.pathname === "/investigate" && req.method === "GET") {
+      const mint = url.searchParams.get("mint");
+      if (!mint) return sendHtml(res, 400, errorPage(400, "No token given", "Paste a Solana token mint on the home page and Dissent will argue against buying it."));
+      const verdict = await investigate(await getClient(), mint);
+      if (!verdict.ok) {
+        return sendHtml(res, 500, errorPage(500, "Investigation failed", verdict.error || "The investigation could not run. Please try again."));
+      }
+      const pub = publishVerdict(verdict);
+      const blink = buildActionGet({
+        mint,
+        symbol: verdict.figures?.symbol,
+        pct: 50,
+        baseUrl: baseUrl(req),
+      });
+      return sendHtml(res, 200, verdictPage(verdict, { shareUrl: pub.url, blink }));
+    }
+
+    if (url.pathname.startsWith("/verdict/") && req.method === "GET") {
+      const file = url.pathname.slice("/verdict/".length).replace(/[^a-zA-Z0-9._-]/g, "");
+      const root = rootDir();
+      const jsonPath = path.join(root, "verdicts", `${file}.json`);
+      const mdPath = path.join(root, "verdicts", `${file}.md`);
+      if (existsSync(jsonPath)) {
+        const verdict = JSON.parse(readFileSync(jsonPath, "utf8"));
+        const blink = buildActionGet({
+          mint: verdict.mint,
+          symbol: verdict.figures?.symbol,
+          pct: 50,
+          baseUrl: baseUrl(req),
+        });
+        return sendHtml(res, 200, verdictPage(verdict, { shareUrl: `/verdict/${file}`, blink }));
+      }
+      if (existsSync(mdPath)) {
+        return sendHtml(res, 200, verdictTextPage(readFileSync(mdPath, "utf8")));
+      }
+      return sendHtml(res, 404, errorPage(404, "Verdict not found", "That verdict does not exist, or it was published on another deployment. Run a fresh investigation from the home page."));
+    }
+
+    if (url.pathname === "/api/actions/derisk") {
+      const mint = url.searchParams.get("mint");
+      const pct = Number(url.searchParams.get("pct") || 50);
+      if (!mint) return send(res, 400, JSON.stringify({ error: "missing mint" }));
+      if (req.method === "GET") {
+        return send(res, 200, JSON.stringify(buildActionGet({ mint, pct, baseUrl: baseUrl(req) })));
+      }
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (c) => (body += c));
+        req.on("end", async () => {
+          let account;
+          try {
+            account = JSON.parse(body || "{}").account;
+          } catch {
+            return send(res, 400, JSON.stringify({ error: "bad json" }));
+          }
+          const snapPath = path.join(rootDir(), "state", `${mint}.json`);
+          const snap = existsSync(snapPath) ? JSON.parse(readFileSync(snapPath, "utf8")) : {};
+          const result = await buildDeriskTx({
+            mint,
+            pct,
+            userPublicKey: account,
+            rpcUrl: RPC_URL,
+            priceUsd: snap.figures?.priceUsd,
+            decimals: snap.figures?.decimals,
+          });
+          if (result.error) return send(res, 400, JSON.stringify({ error: result.error }));
+          return send(res, 200, JSON.stringify({ transaction: result.transaction, message: result.message }));
+        });
+        return;
+      }
+    }
+
+    if (url.pathname.startsWith("/api/")) {
+      return send(res, 404, JSON.stringify({ error: "not found" }));
+    }
+    return sendHtml(res, 404, errorPage(404, "Page not found", "That page does not exist. Start again from the home page."));
+  } catch (e) {
+    console.error("[dissent] handler error:", String(e).slice(0, 300));
+    if (url.pathname.startsWith("/api/")) {
+      return send(res, 500, JSON.stringify({ error: "Something went wrong. Please try again." }));
+    }
+    return sendHtml(res, 500, errorPage(500, "Something went wrong", "Dissent hit an error. Please try again — if it keeps happening, the live data services may be busy."));
+  }
+}

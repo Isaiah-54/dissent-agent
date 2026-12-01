@@ -53,7 +53,20 @@ tx.feePayer = wallet.publicKey;
 tx.recentBlockhash = (await withRetry(() => connection.getLatestBlockhash())).blockhash;
 tx.sign(wallet);
 const signature = await withRetry(() => connection.sendRawTransaction(tx.serialize()));
-await withRetry(() => connection.confirmTransaction(signature, "confirmed"));
-console.log("transfer signature:", signature);
+// Verify by chain read: web3.js confirmTransaction times out on this
+// VM's flaky egress proxy even when the transaction finalizes, so poll
+// the signature status instead (the project's own rule).
+async function waitForConfirmation(tries = 12) {
+  for (let i = 0; i < tries; i++) {
+    const r = await connection.getSignatureStatuses([signature]);
+    const s = r?.value?.[0];
+    if (s?.err) throw new Error("transaction failed: " + JSON.stringify(s.err));
+    if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) return s;
+    await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+  }
+  throw new Error("confirmation timed out");
+}
+const confirmed = await withRetry(() => waitForConfirmation());
+console.log("transfer signature:", signature, "status:", confirmed.confirmationStatus);
 console.log("explorer: https://explorer.solana.com/tx/" + signature + "?cluster=devnet");
 console.log("ARMED SEND TEST: PASS — signed and confirmed on devnet");

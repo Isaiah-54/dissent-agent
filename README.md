@@ -30,15 +30,30 @@ The user connects a Solana wallet. The one-click derisk is a Solana Blink (Actio
 cp .env.example .env   # add COINGECKO_API_KEY
 npm install
 npm run agent          # one investigation: node src/agent/run.js <token-mint>
+npm run dev            # web demo: http://localhost:3000
 ```
 
 Node 22 or later. Keys stay in `.env`, never in the repo.
 
+## Deploy on Vercel
+
+The app is Vercel-ready: every route runs as one serverless function
+(`api/app.js`, rewrites in `vercel.json`). Import the repo in Vercel
+and set one environment variable in the project settings:
+
+- `COINGECKO_API_KEY` — your CoinGecko Pro (Analyst) key. Without it,
+  the onchain endpoints return 401 and investigations fail.
+
+No other setup is needed. On the Hobby plan, functions are capped at
+10 seconds and an investigation usually takes about 7 seconds — if one
+times out, just run it again. The demo wallet key and the verdict
+history stay local; nothing secret is committed.
+
 ## Screenshots
 
-Live demo running on local dev (Pro data, 1 Dec 2026):
+Live demo running on local dev (Pro data, 1 Dec 2026, redesigned frontend):
 
-![Dissent landing — paste a Solana token mint](docs/screenshots/01-landing.png)
+![Dissent landing — paste a Solana token mint, How it works below](docs/screenshots/01-landing.png)
 ![Dissent verdict for BONK — live Pro figures, every number cited](docs/screenshots/02-verdict-bonk.png)
 
 ## What it is not

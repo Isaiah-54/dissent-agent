@@ -10,7 +10,12 @@
 // USDC — the user signs a real derisk in their own wallet. The armed
 // auto-derisk mode (agent executes, devnet, play money) is the separate
 // path and passes USDC_DEVNET explicitly.
+//
+// Every error returned to the user is a plain sentence. Raw internals
+// (fetch failures, RPC error text, stack traces) are never surfaced;
+// the raw error is logged server-side for diagnosis.
 import { buildSwapTx } from "./jupiter.js";
+import { fetchWithRetry } from "./http.js";
 
 export const USDC_DEVNET = "4zMMC9srt5Ri5X14GAgXhaHii3rWmRc1NWrM3JdH5";
 export const USDC_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -32,15 +37,27 @@ export function buildActionGet({ mint, symbol, pct = 50, baseUrl }) {
 }
 
 async function rpcCall(rpcUrl, method, params) {
-  const res = await fetch(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json", connection: "close" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
+  const { res } = await fetchWithRetry(
+    rpcUrl,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    },
+    { attempts: 3, baseDelayMs: 1000 }
+  );
   if (!res.ok) throw new Error(`RPC ${res.status}`);
   const data = await res.json();
   if (data.error) throw new Error(data.error.message);
   return data.result;
+}
+
+// Map a raw balance-read failure to a plain sentence for the user.
+export function cleanBalanceError(e) {
+  const msg = String(e?.message || e);
+  if (/invalid param/i.test(msg)) return "That wallet address does not look valid.";
+  if (/429|rate limit|too many requests/i.test(msg)) return "The Solana network is busy. Please try again in a moment.";
+  return "Could not read this wallet's balance. Please try again.";
 }
 
 // The user's balance of a mint (base units), summed across token accounts.
@@ -65,7 +82,8 @@ export async function buildDeriskTx({ mint, pct = 50, userPublicKey, rpcUrl, out
   try {
     balance = await getTokenBalance({ rpcUrl, owner: userPublicKey, mint });
   } catch (e) {
-    return { error: `could not read balance: ${String(e).slice(0, 120)}` };
+    console.error("[blink] balance read failed:", String(e).slice(0, 200));
+    return { error: cleanBalanceError(e) };
   }
   if (balance === 0n) return { error: "no balance of this token in this wallet" };
   const sellAmount = (balance * BigInt(pct)) / 100n;
@@ -77,13 +95,30 @@ export async function buildDeriskTx({ mint, pct = 50, userPublicKey, rpcUrl, out
   quoteUrl.searchParams.set("outputMint", outputMint);
   quoteUrl.searchParams.set("amount", sellAmount.toString());
   quoteUrl.searchParams.set("slippageBps", "50");
-  const quoteRes = await fetch(quoteUrl, { headers: { accept: "application/json", connection: "close" } });
-  if (!quoteRes.ok) return { error: `quote failed: ${quoteRes.status}` };
+  let quoteRes;
+  try {
+    ({ res: quoteRes } = await fetchWithRetry(
+      quoteUrl,
+      { headers: { accept: "application/json" } },
+      { attempts: 3, baseDelayMs: 1000 }
+    ));
+  } catch (e) {
+    console.error("[blink] quote fetch failed:", String(e).slice(0, 200));
+    return { error: "Could not get a sell price right now. Please try again." };
+  }
+  if (!quoteRes.ok) {
+    return {
+      error:
+        quoteRes.status === 429
+          ? "Jupiter is busy right now. Please try again in a moment."
+          : "Could not get a sell price right now. Please try again.",
+    };
+  }
   const quote = await quoteRes.json();
-  if (quote.error) return { error: `quote failed: ${quote.error}` };
+  if (quote.error) return { error: "Could not get a sell price right now. Please try again." };
 
   const swap = await buildSwapTx({ quoteResponse: quote, userPublicKey });
-  if (!swap.ok) return { error: `swap build failed: ${swap.error ?? swap.status}` };
+  if (!swap.ok) return { error: swap.error ?? "Could not build the derisk transaction. Please try again." };
   const usdValue = priceUsd ? (Number(sellAmount) / 10 ** decimals) * priceUsd : null;
   return {
     transaction: swap.swapTransaction,
