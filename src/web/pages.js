@@ -289,7 +289,7 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
       .join("")}</ul>`;
   }
   if (blink) {
-    body += `<div class="card"><h2>Act on it</h2><p>${esc(blink.description)}</p><p><a class="btn btn-red" href="${esc(blink.links.actions[0].href)}">${esc(blink.label)}</a></p><p class="small muted">Opens the Solana Action. You sign in your own wallet — nothing moves without you.</p></div>`;
+    body += `<div class="card"><h2>Act on it</h2><p>${esc(blink.description)}</p><p><a class="btn btn-red" href="${esc(blink.links.actions[0].href)}">${esc(blink.label)}</a></p><p class="small muted">Opens the Solana Action. You sign in your own wallet; nothing moves without you.</p></div>`;
   }
   if (shareUrl) {
     body += `<p class="small"><a href="${esc(shareUrl)}">Share this verdict</a></p>`;
