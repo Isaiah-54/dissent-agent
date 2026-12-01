@@ -1,0 +1,1 @@
+{"description":"Dissent — an AI agent that builds the strongest sourced bear case against a Solana token, then acts on it.","engines":{"node":">=22"},"name":"dissent-agent","private":true,"scripts":{"agent":"node src/agent/run.js","dev":"node src/server.js","test":"node --test test/"},"type":"module","version":"0.1.0","dependencies":{"@solana/web3.js":"^1.98.0"}}

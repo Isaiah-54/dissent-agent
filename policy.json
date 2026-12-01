@@ -1,0 +1,1 @@
+{"enabled":false,"maxDeriskPctPerTrigger":50,"maxUsdPerDay":100,"network":"devnet","note":"Armed mode is OFF until the user sets enabled to true. It only ever runs on devnet, with play money, inside these caps."}

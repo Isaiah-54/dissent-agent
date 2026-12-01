@@ -1,0 +1,73 @@
+# Dissent — architecture
+
+## Problem
+
+Every crypto agent agrees with you. Models are trained to be agreeable, and every token tool is a cheerleader: screeners, "why did it move" explainers, due-diligence memos that end in "do your own research". Nobody builds the agent whose job is to argue against your trade — with live numbers, not vibes — and then do something about it when the facts move.
+
+## Design
+
+One agent, one job, one loop: **investigate → verdict → watch → act → publish.**
+
+### 1. Investigate — five bear-case pillars
+
+Given a token mint (or ticker), the agent pulls:
+
+- **Price and volume** — OHLCV history, 24h/7d/30d moves, volume vs liquidity (turnover above 10x pool liquidity is a warning sign).
+- **Liquidity and exit** — pool depth, the real cost of getting out: what selling $1,000 / $10,000 actually returns after slippage (constant-product math on live reserves).
+- **Holders** — top-10 share, dev/insider holdings, holder growth and churn, new vs repeat buyers.
+- **Security** — mint and freeze authority, honeypot/sell-tax checks, contract verification, look-alike mints.
+- **Comparables** — same-category tokens: where this one sits on liquidity, holders and volume, and what the category did when tokens like it failed.
+
+All from the CoinGecko Pro API (onchain endpoints + coin endpoints) and onchain reads. No invented figures: if a number cannot be sourced, the agent says so.
+
+### 2. Verdict — the citation rule
+
+Borrowed from the Builder Kit's market-agent recipe and made stricter: **every figure in the verdict links to the CoinGecko call it came from.** The verdict is three ranked risks plus the single fact that would most damage the thesis, each with its number, its source, and what to watch. The agent also states what it could not verify.
+
+### 3. Watch — triggers from the verdict
+
+The agent turns its own verdict into triggers: top holder sells more than X, pool liquidity falls Y%, 24h volume drops below Z, a new mint authority appears. It polls on a schedule and keeps state, so a trigger firing is a fact, not a feeling.
+
+### 4. Act — two modes, staged
+
+- **Core (default): alert + Blink.** A trigger fires → the user gets an alert and a Solana Blink that derisks in one click (swap to USDC via Jupiter). The move stays in the user's hands.
+- **Armed (second milestone): auto-derisk.** Under a policy the user sets in advance (max % of position per trigger, max per day, only on devnet with play money for the demo), the agent executes the Jupiter swap itself when a trigger fires. Every auto-action is logged with the trigger, the quote, and the transaction.
+
+### 5. Publish — the verdict on the record
+
+Each investigation publishes a shareable verdict note: the token, the three risks, the numbers, the sources, and what happened next (did a trigger fire?). The record is the moat: an agent that keeps score on its own calls.
+
+## Stack
+
+- **Node 22**, zero-dependency core where possible (same discipline as the Kit's runner).
+- **CoinGecko Pro API** via REST (base `https://pro-api.coingecko.com/api/v3`, header `x-cg-pro-api-key`). Free keyless MCP server for development only.
+- **Reasoning: Google Gemini free tier** (AI Studio key, Isaiah's own Google account) — the model only writes up the verdict from the structured numbers; it never invents figures. If the model is down, the verdict still ships as structured text. Dissent uses no NEAR AI and no credential from the NEAR projects: it is a different project with its own keys (CoinGecko Analyst + Gemini). (Changed 1 Dec 2026 on Isaiah's question — NEAR AI is not needed.)
+- **Solana:** wallet adapter in the web UI, Solana Actions/Blinks for the one-click derisk, Jupiter quote + swap for armed mode (devnet).
+- **Web UI:** thin single-page app — paste a token, get the verdict, see the watch status, get the Blink. The agent itself is the product, not the dashboard.
+
+## Demo story (3 minutes)
+
+"I am about to buy this token. Dissent says no — here are the three reasons, each with its number and its source. I buy anyway, small. Two days later a top holder sells, the trigger fires, and Dissent derisks half to USDC in one click. Here is the verdict, here is the trigger, here is the transaction."
+
+## Deliberately not built
+
+- No RWA premium layer (the Trading track's own prompt, already shipped live by others; its numbers are too small to matter in a bear case).
+- No multi-track variant (one project, one track — a thinner copy in a second track risks disqualification).
+- No price predictions, no buy recommendations. The agent argues one side only.
+
+## Open items
+
+- CoinGecko Analyst key: CLAIMED and VERIFIED live 1 Dec 2026 ~21:48 WAT — /ping returns '(V3) To the Moon!' and the BONK token read returns full Pro data. The client has a helper transport (COINGECKO_VIA_HELPER=<path to coingecko-call.py>) so the key stays in the vault (custom.coingecko connector) and never enters the process env. The first saved value 401'd ('API Key Missing'); the re-entered value works.
+- Demo wallet: fresh devnet wallet, play money only, for the armed mode.
+- Repo: https://github.com/Isaiah-54/dissent-agent — push approved 1 Dec 2026 ~22:20 WAT.
+
+## Verified live (1 Dec 2026 evening)
+
+- CoinGecko client + dissent engine + Jupiter exit quotes run end to end on BONK: price $0.00000218, market cap $191.6M, 24h volume $901k, liquidity $1.39M, turnover 0.65x, 30d +27.9%; a $1,000 sell returns $995.40 and a $10,000 sell $9,915.19 (Lite API quotes). Risks correctly empty for BONK. Re-run on LIVE PRO data 1 Dec 2026 ~21:49 WAT (helper transport): same figures, no risks, no unverified items.
+- NEAR AI helper verified working (`models` returns the catalog) but NOT used in Dissent — the reasoning layer is Gemini free tier (see Reasoning above); the helper stays out of this project.
+- Top-holders endpoint VERIFIED on Pro 1 Dec 2026 ~21:49 WAT: returns {data:{attributes:{holders:[{rank,address,label,amount,percentage,value}]}}} — top 2 BONK holders ~19.9% combined; the engine's parser was fixed to accept this shape (it previously expected a bare array and reported 'could not verify').
+- VM quirks found: the egress proxy drops sockets intermittently — the client retries 3x with backoff and sends `Connection: close`. Jupiter v6 quote API is unreachable from this VM; the Lite API (`lite-api.jup.ag/swap/v1/quote`) works and is now the quote path.
+- Risk path proven on a thin fresh token (NFA, $1,366 pool liquidity): the engine fired "No way out right now — no route to sell" from Jupiter's NO_ROUTES_FOUND, and falls back to deepest-pool figures when the token endpoint returns nulls. Watch triggers unit-tested (PASS) and the loop live-tested on BONK twice (snapshot saved, no false triggers). Verdict renderer is plain text with sources, no model needed.
+- Blink + publish verified 1 Dec 2026 ~21:24 WAT: Action GET returns the correct Blink JSON; quote $1 BONK → USDC $0.996 and the swap transaction builds live (560 chars base64, ready to sign); server landing + investigate + verdict + Blink routes all 200. Caveats: the Blink POST balance-read path is untested (needs a funded wallet); alerts are stdout-only until a webhook is wired.
+- Armed mode built 1 Dec 2026 ~21:28 WAT: policy.json (enabled false, max 50% per trigger, max $100/day, devnet only), executor with hard guards — disabled policy refuses, mainnet policy refuses, daily cap enforced, every execution logged. web3.js pinned to 1.98.0 (v3 changed the Keypair API). Demo wallet created: EHzvkJmwNDusM5ewKoLh5LB3Q6suJkgHijeu7Fcg8twx (key in agent-wallet.json, chmod 600). Signing proven 1 Dec 2026 ~21:33 WAT (transfer built, signatures verify, 215 bytes). LIVE SEND PROVEN 1 Dec 2026 ~21:42 WAT: Isaiah funded the wallet with 5 devnet SOL from faucet.solana.com; the test sent 0.01 SOL and it FINALIZED on devnet (signature 5wQKYE1f6Cpx2LtijTrVMSqaa9DkGeiHtUeQqwG8wvsZY7XuPrsP493uDhRDjrqXBknb5RiP3iTF87gBS1pKkf9b, balance after 4.989995 SOL). The web3.js confirmTransaction call itself timed out on the flaky proxy, but the chain read shows finalized/Ok — always verify by chain read. Known limit: Jupiter is mainnet-only, so a devnet derisk swap cannot execute through Jupiter; the demo derisk runs on devnet with the live quote and a signed devnet transaction (paper-trade execution, which the track brief allows).
+- Submission prep 1 Dec 2026 ~22:05 WAT: demo server re-verified live (landing 200, derisk GET 200); fresh Pro verdict published (verdicts/bonk-2026-12-01T21-04-25.md — BONK $191.6M mcap, $1.39M liquidity, no risks, no unverified items, 7 cited calls); screenshots taken with headless Chrome and embedded in README (docs/screenshots/01-landing.png, 02-verdict-bonk.png). The /verdict/ route appends .md itself — link without the extension. scripts/make-verdict.mjs publishes a fresh verdict from the CLI. Still open: public deploy (the submission needs a live public app — Vercel account is Christian's, so the host needs Isaiah's call), the ≤3-min demo video, and the Superteam Earn submission itself. GitHub repo created as Isaiah-54/dissent-agent, first push 1 Dec 2026 ~22:20 WAT.
