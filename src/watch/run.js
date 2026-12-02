@@ -67,10 +67,10 @@ export async function watchVerdict(verdict, store) {
 export async function runWatch(client, store, { minIntervalMs = 10 * 60 * 1000 } = {}) {
   const now = new Date();
   const lastRun = await readLastRun(store);
-  if (lastRun && now - new Date(lastRun) < minIntervalMs) {
-    return { ran: false, throttled: true, at: lastRun, checked: 0, alerts: [] };
-  }
   const mints = await readWatchList(store);
+  if (lastRun && now - new Date(lastRun) < minIntervalMs) {
+    return { ran: false, throttled: true, at: lastRun, checked: 0, alerts: [], watched: mints.length };
+  }
   const alerts = [];
   let checked = 0;
   // Re-investigate in parallel: a serial run over 10 mints would not fit
@@ -132,5 +132,5 @@ export async function runWatch(client, store, { minIntervalMs = 10 * 60 * 1000 }
     }
   }
   await writeLastRun(store, now.toISOString());
-  return { ran: true, throttled: false, at: now.toISOString(), checked, alerts };
+  return { ran: true, throttled: false, at: now.toISOString(), checked, alerts, watched: mints.length };
 }

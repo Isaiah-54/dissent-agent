@@ -23,7 +23,7 @@ const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
 // Action metadata (GET). The wallet renders this as the Blink.
 export function buildActionGet({ mint, symbol, pct = 50, baseUrl }) {
-  const href = `${baseUrl}/api/actions/derisk?mint=${mint}&pct=${pct}`;
+  const href = `${baseUrl}/api/actions/derisk?mint=${mint}&pct=${pct}${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ""}`;
   return {
     type: "action",
     icon: `${baseUrl}/icon.png`,
@@ -76,7 +76,7 @@ export async function getTokenBalance({ rpcUrl, owner, mint }) {
 
 // Build the derisk transaction (POST handler). Returns { transaction, message }
 // for the wallet, or { error }.
-export async function buildDeriskTx({ mint, pct = 50, userPublicKey, rpcUrl, outputMint = USDC_MAINNET, priceUsd, decimals }) {
+export async function buildDeriskTx({ mint, symbol, pct = 50, userPublicKey, rpcUrl, outputMint = USDC_MAINNET, priceUsd, decimals }) {
   if (!userPublicKey) return { error: "missing wallet account" };
   let balance;
   try {
@@ -122,6 +122,6 @@ export async function buildDeriskTx({ mint, pct = 50, userPublicKey, rpcUrl, out
   const usdValue = priceUsd ? (Number(sellAmount) / 10 ** decimals) * priceUsd : null;
   return {
     transaction: swap.swapTransaction,
-    message: `Derisk ${pct}% of ${mint.slice(0, 8)} to USDC${usdValue ? ` (about $${usdValue.toFixed(2)})` : ""}. Dissent flagged this token — you sign, nothing moves without you.`,
+    message: `Derisk ${pct}% of ${symbol ?? mint.slice(0, 8)} to USDC${usdValue ? ` (about $${usdValue.toFixed(2)})` : ""}. Dissent flagged this token — you sign, nothing moves without you.`,
   };
 }

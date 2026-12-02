@@ -53,7 +53,25 @@ function historyChart(f) {
   const change = f.change30dPct;
   const changeText =
     change === null || change === undefined ? "" : ` · 30 day change ${changeWord(change)}`;
-  return `<div class="chart"><h3>Price, last 30 days</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price chart, last 30 days"><polygon points="${area}" fill="rgba(180,35,24,0.06)"/><polyline points="${line}" fill="none" stroke="#B42318" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><p class="cap">From ${fmtPrice(first)} to ${fmtPrice(last)}${changeText}</p></div>`;
+  // The line follows the direction: green for a rise, red for a fall.
+  // The caption dates the range, so the chart is not just a shape.
+  const up = last >= first;
+  const stroke = up ? "#1E7A34" : "#B42318";
+  const fill = up ? "rgba(30,122,52,0.06)" : "rgba(180,35,24,0.06)";
+  const end = new Date();
+  const start = new Date(end.getTime() - (pts.length - 1) * 24 * 60 * 60 * 1000);
+  const fmtDay = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return `<div class="chart"><h3>Price, last 30 days</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price chart, last 30 days"><polygon points="${area}" fill="${fill}"/><polyline points="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><p class="cap">From ${fmtPrice(first)} on ${fmtDay(start)} to ${fmtPrice(last)} on ${fmtDay(end)}${changeText}</p></div>`;
+}
+
+// The symbol as shown next to a name: uppercased, and dropped entirely
+// when it just repeats the name (CoinGecko returns "Bonk" as the symbol
+// for BONK, which used to render as "Bonk (Bonk)").
+function shownSymbol(name, symbol) {
+  if (!symbol) return null;
+  const s = String(symbol).toUpperCase();
+  if (name && s === String(name).toUpperCase()) return null;
+  return s;
 }
 
 // Human time, no hyphens: "1 Dec 2026, 21:46 UTC".
@@ -189,7 +207,7 @@ const HOW_IT_WORKS = [
   },
   {
     title: "Act",
-    text: "When a trigger fires, you get an alert and a one click derisk Blink that sells part of the position to USDC. You sign in your own wallet; nothing moves without you. Armed auto derisk only runs inside limits you set, on devnet with play money for the demo.",
+    text: "When a trigger fires, you get an alert and a one click derisk Blink that sells part of the position to USDC. You sign in your own wallet; nothing moves without you.",
   },
   {
     title: "Publish",
@@ -205,7 +223,8 @@ function liveIntelligenceSection(latest, lastRun) {
   if (latest) {
     const bs = latest.bearStrength?.score;
     const alertCount = (latest.alerts || []).length;
-    html += `<p>Latest verdict: <a href="/investigate?mint=${esc(latest.mint)}">${esc(latest.name ?? latest.symbol ?? latest.mint)}</a>${latest.symbol ? ` (${esc(latest.symbol)})` : ""} — bear strength ${bs != null ? `${esc(String(bs))} out of 100` : "unknown"}.</p><p class="small muted">Last checked ${latest.updatedAt ? esc(fmtTime(latest.updatedAt)) : "unknown"} · ${alertCount} alert${alertCount === 1 ? "" : "s"} since the verdict · watching${lastRun ? ` · watch last ran ${esc(fmtTime(lastRun))}` : ""}.</p>`;
+    const sym = shownSymbol(latest.name, latest.symbol);
+    html += `<p>Latest verdict: <a href="/investigate?mint=${esc(latest.mint)}">${esc(latest.name ?? latest.symbol ?? latest.mint)}</a>${sym ? ` (${esc(sym)})` : ""} — bear strength ${bs != null ? `${esc(String(bs))} out of 100` : "unknown"}.</p><p class="small muted">Last checked ${latest.updatedAt ? esc(fmtTime(latest.updatedAt)) : "unknown"} · ${alertCount} alert${alertCount === 1 ? "" : "s"} since the verdict · watching${lastRun ? ` · watch last ran ${esc(fmtTime(lastRun))}` : ""}.</p>`;
   } else {
     html += `<p>No verdicts watched yet. Investigate a token and the latest verdict appears here, with its bear strength and monitoring status.</p>`;
   }
@@ -220,7 +239,8 @@ function evidenceSection(latest) {
       html += `<p>The three facts that would prove the latest bear case wrong:</p><ul>${latest.facts.map((fact) => `<li>${esc(fact)}</li>`).join("")}</ul>`;
     }
     if (f.exit?.length) {
-      html += `<p>Exit simulation for <a href="/investigate?mint=${esc(latest.mint)}">${esc(latest.name ?? latest.symbol ?? latest.mint)}</a>:</p><ul>${f.exit
+      const sym = shownSymbol(latest.name, latest.symbol);
+      html += `<p>Exit simulation for <a href="/investigate?mint=${esc(latest.mint)}">${esc(latest.name ?? latest.symbol ?? latest.mint)}</a>${sym ? ` (${esc(sym)})` : ""}:</p><ul>${f.exit
         .map((e) => `<li>Selling $${esc(String(e.sizeUsd))} returns $${esc(String(e.receivedUsd))} (shortfall ${esc(String(e.shortfallPct))}%)</li>`)
         .join("")}</ul>`;
     }
@@ -286,6 +306,8 @@ ${accountabilitySection(entries)}
     var b=document.getElementById('go');
     b.disabled=true; b.textContent='Investigating…';
     var s=document.getElementById('status'); if(s) s.hidden=false;
+    // An empty optional size must not reach the URL as a stray &size=.
+    var z=document.getElementById('size'); if(z && !z.value) z.disabled=true;
   });
   var t=document.getElementById('try-bonk');
   if(t) t.addEventListener('click',function(e){
@@ -310,7 +332,8 @@ export function howItWorksPage() {
 <p class="lede">No number without a source.</p>
 <ol class="steps">${steps}</ol>
 <h2 class="section">What it checks</h2>
-<div class="chips"><span class="chip">Price &amp; liquidity</span><span class="chip">Holder concentration</span><span class="chip">Exit depth</span><span class="chip">30 day history</span><span class="chip">What it could not verify</span></div>
+<div class="chips"><span class="chip">Price &amp; liquidity</span><span class="chip">Holder concentration</span><span class="chip">Exit depth</span><span class="chip">30 day history</span></div>
+<h2 class="section">What it could not verify</h2>
 <p class="small muted">If a figure cannot be sourced, Dissent says so. It never becomes a risk, and it never becomes a recommendation.</p>
 <p><a class="btn btn-red" href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a></p>`;
   return layout({ title: "How it works · Dissent", body });
@@ -338,7 +361,7 @@ function scorePartsText(parts) {
 function figureGrid(f) {
   const cells = [];
   cells.push(
-    `<div class="fig wide"><p class="lbl">Price</p><p class="val break" data-figure="priceUsd">$${esc(String(f.priceUsd))}</p></div>`
+    `<div class="fig wide"><p class="lbl">Price</p><p class="val break" data-figure="priceUsd">${esc(fmtPrice(f.priceUsd))}</p></div>`
   );
   const add = (key, label, value) => {
     if (value === null || value === undefined) return;
@@ -363,6 +386,7 @@ function exitSection(f) {
   }
   if (!f.exit?.length) return "";
   const round2 = (n) => Math.round(Number(n) * 100) / 100;
+  const hasGain = f.exit.some((e) => e.shortfallPct != null && e.shortfallPct < 0);
   const rows = f.exit
     .map((e) => {
       const shortfall =
@@ -380,7 +404,13 @@ function exitSection(f) {
       return `<div class="exit"><div class="row"><span class="amt">Selling $${esc(String(e.sizeUsd))}${f.yourSizeUsd === e.sizeUsd ? `<span class="yourtag">Your amount</span>` : ""}</span><span class="amt">returns ${usd(e.receivedUsd)}</span></div><p class="sub">${esc(shortfall)}${impact ? ` · ${esc(impact)}` : ""}${e.route?.length ? ` · via ${esc(e.route.join(", "))}` : ""}</p></div>`;
     })
     .join("");
-  return `<h2 class="section">What selling actually returns</h2>${rows}`;
+  // A quote can return slightly more than the spot value when the route
+  // price is better than the reference price. Say so, or "Gain" reads
+  // as a mistake.
+  const gainNote = hasGain
+    ? `<p class="small muted">A quote can return slightly more than the spot value when the route price is better than the reference price.</p>`
+    : "";
+  return `<h2 class="section">What selling actually returns</h2>${rows}${gainNote}`;
 }
 
 export function verdictPage(v, { shareUrl, blink, watch } = {}) {
@@ -388,9 +418,10 @@ export function verdictPage(v, { shareUrl, blink, watch } = {}) {
   const checkedAt = v.calls?.length ? v.calls[v.calls.length - 1].at : null;
   const checkedLabel = checkedAt ? fmtTime(checkedAt) : null;
   const bs = bsOf(v);
+  const sym = shownSymbol(f.name, f.symbol);
   let body = `<p class="back"><a href="/">← Dissent</a></p>
 <p class="kicker">Dissent verdict</p>
-<h1 class="wordmark" style="font-size:34px">${esc(f.name ?? v.mint)}${f.symbol ? ` <span class="muted" style="font-size:22px">(${esc(f.symbol)})</span>` : ""}</h1>
+<h1 class="wordmark" style="font-size:34px">${esc(f.name ?? v.mint)}${sym ? ` <span class="muted" style="font-size:22px">(${esc(sym)})</span>` : ""}</h1>
 <p class="mono small muted break">Mint ${esc(v.mint)}</p>
 ${v.resolvedFrom ? `<p class="small muted">Resolved ${esc(v.resolvedFrom)} to this mint.</p>` : ""}
 ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${bs ? `<div class="scorecard${bs.score > 60 ? " low" : ""}"><div><p class="lbl">Bear strength</p><p class="num">${esc(String(bs.score))} / 100</p></div><p class="word">${esc(bs.label)}</p></div><p class="small muted">Bear strength ${esc(String(bs.score))} out of 100: ${esc(scorePartsText(bs.parts))}.</p>` : ""}`;
@@ -411,7 +442,7 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
       .join("");
     body += `<h2 class="section">The case against holding</h2>${v.caseAgainst ? `<p>${esc(v.caseAgainst)}</p>` : ""}${risks}`;
   } else if (v.bestCase?.length) {
-    body += `<div class="callout"><h3>The best case against it</h3><p>No risk fired. This is the strongest argument the live numbers support.</p><ul>${v.bestCase
+    body += `<div class="callout"><h3>The best case against it</h3><p>Nothing crossed a risk line. The strongest case the live numbers support is:</p><ul>${v.bestCase
       .map((b) => `<li>${esc(b)}</li>`)
       .join("")}</ul></div>`;
   } else {
@@ -437,11 +468,12 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
     body += `<div class="card"><h2>Act on it</h2><p>${esc(blink.description)}</p><p><a class="btn btn-red" href="${esc(blink.links.actions[0].href)}">${esc(blink.label)}</a></p><p class="small muted">Opens the Solana Action. You sign in your own wallet; nothing moves without you.</p></div>`;
   }
   if (shareUrl) {
-    body += `<p class="small"><a href="${esc(shareUrl)}">Share this verdict</a></p>`;
+    const shortUrl = String(shareUrl).replace(/^https?:\/\//, "");
+    body += `<p class="small">Share this verdict: <a href="${esc(shareUrl)}">${esc(shortUrl)}</a></p>`;
   }
   if (v.calls?.length) {
     body += `<h2 class="section">Sources: ${v.calls.length} live calls</h2><p class="section-sub">Every figure above traces to one of these calls.</p><ol class="sources">${v.calls
-      .map((c) => `<li class="break"><span class="mono">[${esc(c.id)}]</span> ${esc(c.endpoint)} <span class="muted">(${esc(fmtTime(c.at))})</span></li>`)
+      .map((c) => `<li class="break"><span class="mono">[${esc(c.id)}]</span> <a href="${esc(c.url)}">${esc(c.endpoint)}</a> <span class="muted">(${esc(fmtTime(c.at))})</span></li>`)
       .join("")}</ol>`;
   }
   return layout({ title: `${f.name ?? f.symbol ?? v.mint} verdict · Dissent`, body });
@@ -493,7 +525,7 @@ function securitySection(s) {
   if (s.scoreNormalised != null) {
     html += `<li>RugCheck risk score: <strong>${esc(String(s.scoreNormalised))} / 100</strong> (higher means more risk flags)</li>`;
   }
-  if (s.totalHolders != null) html += `<li>Total holders: <strong>${esc(String(s.totalHolders))}</strong></li>`;
+  if (s.totalHolders != null) html += `<li>Total holders: <strong>${esc(Number(s.totalHolders).toLocaleString("en-US"))}</strong></li>`;
   html += `</ul>`;
   if (s.risks?.length) {
     html += `<ul class="plain">${s.risks
@@ -522,7 +554,8 @@ export function trackRecordPage(entries, lastRun) {
         const thenBs = first?.bearStrength;
         const nowBs = last?.bearStrength ?? e.bearStrength?.score;
         const alertCount = (e.alerts || []).length;
-        return `<div class="card"><h2><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a>${e.symbol ? ` <span class="muted" style="font-size:16px">(${esc(e.symbol)})</span>` : ""}</h2>
+        const sym = shownSymbol(e.name, e.symbol);
+        return `<div class="card"><h2><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a>${sym ? ` <span class="muted" style="font-size:16px">(${esc(sym)})</span>` : ""}</h2>
 <p>Bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now.</p>
 <p class="small muted">${alertCount} alert${alertCount === 1 ? "" : "s"} · last checked ${e.updatedAt ? esc(fmtTime(e.updatedAt)) : "unknown"}</p></div>`;
       })
@@ -547,11 +580,15 @@ export function verdictTextPage(mdText, title) {
 // that could not be sourced is left out rather than guessed.
 function memoKeyNumbers(f) {
   const items = [];
-  if (f.top10SharePct != null) items.push(`Top 10 holders: <strong>${f.top10SharePct}%</strong>`);
+  if (f.top10SharePct != null) items.push(`Top 10 accounts: <strong>${f.top10SharePct}%</strong>`);
   const e10 = (f.exit || []).find((e) => e.sizeUsd === 10000);
   if (f.noExitRoute) items.push(`Exit cost for $10,000: <strong>no route to sell</strong>`);
   else if (e10?.shortfallPct != null)
-    items.push(`Exit cost for $10,000: <strong>${e10.shortfallPct}% shortfall</strong>`);
+    items.push(
+      e10.shortfallPct < 0
+        ? `Exit for $10,000: <strong>gain ${Math.round(Math.abs(e10.shortfallPct) * 100) / 100}%</strong>`
+        : `Exit cost for $10,000: <strong>${e10.shortfallPct}% shortfall</strong>`
+    );
   if (f.turnover24h != null)
     items.push(`24h volume / liquidity: <strong>${Math.round(f.turnover24h * 100) / 100}x</strong>`);
   if (f.change30dPct != null) items.push(`30 day performance: <strong>${changeWord(f.change30dPct)}</strong>`);
@@ -575,35 +612,36 @@ export function portfolioPage(address, result) {
   }
   const worst = investigated.find((h) => h.verdict?.ok && bsOf(h.verdict));
   const wbs = worst ? bsOf(worst.verdict) : null;
-  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length}.${worst && wbs ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: bear strength ${wbs.score} / 100, ${esc(wbs.label.toLowerCase())}.` : ""}</p>`;
-  const top3 = investigated.filter((h) => h.verdict?.ok).slice(0, 3);
-  if (top3.length) {
-    body += `<h2 class="section">Strongest bear cases</h2>`;
-    for (const h of top3) {
-      const v = h.verdict;
-      const bs = bsOf(v);
-      const f = v.figures || {};
-      const keyNums = memoKeyNumbers(f);
-      const killLabel = v.risks?.length ? "What would kill this bear case" : "What would change this";
-      const facts = (v.facts || []).length
-        ? `<p><strong>${killLabel}</strong></p><ul>${v.facts.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
-        : "";
-      body += `<div class="risk"><h3>${esc(f.name ?? short(h.mint))}${f.symbol ? ` (${esc(f.symbol)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Bear strength ${bs ? `${bs.score} / 100, ${esc(bs.label)}` : "unknown"}</p><p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
-    }
-  }
+  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length} by value.${worst && wbs ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: bear strength ${wbs.score} / 100, ${esc(wbs.label.toLowerCase())}.` : ""}</p>`;
+  // One ranked list, not two: the top three successful rows expand into
+  // full memos and the rest stay compact, so nothing is repeated.
   body += `<h2 class="section">All investigated, ranked by bear strength</h2>`;
+  let expanded = 0;
   for (const h of investigated) {
     const v = h.verdict;
     if (!v?.ok) {
       body += `<div class="exit"><div class="row"><span class="amt">${esc(short(h.mint))}</span><span class="amt">worth ${usd(h.valueUsd)}</span></div><p class="sub">Could not investigate: ${esc(v?.error ?? "unknown")}</p></div>`;
       continue;
     }
+    if (expanded < 3) {
+      expanded += 1;
+      const bs = bsOf(v);
+      const f = v.figures || {};
+      const keyNums = memoKeyNumbers(f);
+      const sym = shownSymbol(f.name, f.symbol);
+      const facts = (v.facts || []).length
+        ? `<p><strong>The three facts that would prove you wrong</strong></p><ul>${v.facts.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+        : "";
+      body += `<div class="risk"><h3>${esc(f.name ?? short(h.mint))}${sym ? ` (${esc(sym)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Bear strength ${bs ? `${bs.score} / 100, ${esc(bs.label)}` : "unknown"}</p><p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+      continue;
+    }
     const cleanLine = v.bestCase?.[0] ?? "Current data does not support a strong bear case";
     const bs = bsOf(v);
-    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</span><span class="amt">Bear strength ${bs ? `${bs.score} / 100` : "unknown"}</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${bs ? esc(bs.label) : ""}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+    const sym = shownSymbol(v.figures?.name, v.figures?.symbol);
+    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${sym ? ` (${esc(sym)})` : ""}</span><span class="amt">Bear strength ${bs ? `${bs.score} / 100` : "unknown"}</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${bs ? esc(bs.label) : ""}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
   }
   if (rest.length) {
-    body += `<h2 class="section">Also held, not investigated</h2><ul class="plain">${rest.map((h) => `<li><span class="mono">${esc(short(h.mint))}</span> · worth ${usd(h.valueUsd)}</li>`).join("")}</ul>`;
+    body += `<h2 class="section">Also held, not investigated</h2><p class="small muted">Only the top ${investigated.length} by value are investigated. Investigate any of these from its link.</p><ul class="plain">${rest.map((h) => `<li><a href="/investigate?mint=${esc(h.mint)}"><span class="mono">${esc(short(h.mint))}</span></a> · worth ${usd(h.valueUsd)}</li>`).join("")}</ul>`;
   }
   body += `<p class="small muted">Dissent never recommends buying or selling. It only builds the case against and watches the conditions that would force it to drop that case.</p>`;
   return layout({ title: "Portfolio verdict · Dissent", body });

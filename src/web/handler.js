@@ -250,7 +250,17 @@ export async function handleRequest(req, res) {
       const pct = Number(url.searchParams.get("pct") || 50);
       if (!mint) return send(res, 400, JSON.stringify({ error: "missing mint" }));
       if (req.method === "GET") {
-        return send(res, 200, JSON.stringify(buildActionGet({ mint, pct, baseUrl: baseUrl(req) })));
+        // The Action title shows the token name, not a truncated mint.
+        // One CoinGecko lookup, best-effort: a failure falls back to
+        // the truncated mint, exactly as before.
+        let symbol;
+        try {
+          const tok = await (await getClient()).token(mint);
+          symbol = tok?.data?.data?.attributes?.symbol;
+        } catch {
+          symbol = undefined;
+        }
+        return send(res, 200, JSON.stringify(buildActionGet({ mint, symbol, pct, baseUrl: baseUrl(req) })));
       }
       if (req.method === "POST") {
         let body = "";
@@ -266,6 +276,7 @@ export async function handleRequest(req, res) {
           const snap = existsSync(snapPath) ? JSON.parse(readFileSync(snapPath, "utf8")) : {};
           const result = await buildDeriskTx({
             mint,
+            symbol: url.searchParams.get("symbol") || undefined,
             pct,
             userPublicKey: account,
             rpcUrl: RPC_URL,
