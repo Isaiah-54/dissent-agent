@@ -159,5 +159,27 @@ try {
   rmSync("state/watch/watch--TESTAUDIT11111111111111111111111111111111.json", { force: true });
 }
 
+// 11. Store accepts both Vercel KV variable name pairs.
+import { getStore as getStoreForNames } from "../src/agent/store.js";
+const savedUpstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+const savedUpstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+const savedKvUrl = process.env.KV_REST_API_URL;
+const savedKvToken = process.env.KV_REST_API_TOKEN;
+delete process.env.UPSTASH_REDIS_REST_URL;
+delete process.env.UPSTASH_REDIS_REST_TOKEN;
+delete process.env.KV_REST_API_URL;
+delete process.env.KV_REST_API_TOKEN;
+check("no vars means file backend", getStoreForNames().backend === "file");
+process.env.KV_REST_API_URL = "https://example.upstash.io";
+process.env.KV_REST_API_TOKEN = "kv-token";
+check("KV_* pair means upstash backend", getStoreForNames().backend === "upstash");
+process.env.UPSTASH_REDIS_REST_URL = "https://other.upstash.io";
+process.env.UPSTASH_REDIS_REST_TOKEN = "upstash-token";
+check("UPSTASH_* pair wins when both are set", getStoreForNames().backend === "upstash");
+if (savedUpstashUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = savedUpstashUrl; else delete process.env.UPSTASH_REDIS_REST_URL;
+if (savedUpstashToken !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = savedUpstashToken; else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+if (savedKvUrl !== undefined) process.env.KV_REST_API_URL = savedKvUrl; else delete process.env.KV_REST_API_URL;
+if (savedKvToken !== undefined) process.env.KV_REST_API_TOKEN = savedKvToken; else delete process.env.KV_REST_API_TOKEN;
+
 console.log(pass ? "AUDIT TEST: PASS" : "AUDIT TEST: FAIL");
 process.exit(pass ? 0 : 1);

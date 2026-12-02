@@ -1,9 +1,13 @@
 // Persistent store for the watch loop and the track record.
 //
-// Two backends, one shape. On Vercel, Vercel KV (Upstash Redis REST) when
-// UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set — the KV
-// store is created in the Vercel dashboard and the env vars are injected
-// automatically. Locally, one JSON file per key under state/watch/.
+// Two backends, one shape. On Vercel, Vercel KV (Upstash Redis REST)
+// when the REST url and token are set. Vercel injects them under two
+// different names depending on how the store was created: the Upstash
+// marketplace integration uses UPSTASH_REDIS_REST_URL /
+// UPSTASH_REDIS_REST_TOKEN, the Vercel KV integration uses
+// KV_REST_API_URL / KV_REST_API_TOKEN. Both point at the same Upstash
+// REST API, so the store accepts either pair. Locally, one JSON file
+// per key under state/watch/.
 // Every call is best-effort and never throws: on a read-only filesystem
 // (Vercel without a KV store) or a failed REST call it returns
 // { ok: false } and the caller carries on without the store.
@@ -85,8 +89,8 @@ async function restSet(url, token, key, value) {
 }
 
 export function getStore() {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (url && token) {
     return {
       backend: "upstash",
