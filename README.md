@@ -12,7 +12,7 @@ Track: **AI Agents** — Long Tail, CoinGecko API x Superteam, 1–15 Dec 2026.
 
 1. **Investigate** — price history, liquidity and exit depth, holder concentration, volume, drawdown and volatility. All live CoinGecko data.
 2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and the bear strength score with its breakdown. No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk. The memo paragraph is written by Gemini (free tier) from the structured numbers when `GEMINI_API_KEY` is set; without a key, or if the model fails, the structured text ships instead.
-3. **Watch** — the agent sets its own triggers from the verdict (top holder sells, liquidity drops, volume dries up) and keeps watching.
+3. **Watch** — the agent sets its own triggers from the verdict (top holder sells, liquidity drops, volume dries up) and keeps watching: every investigation is watched automatically, `GET /api/watch` re-investigates on a schedule and records alerts, and `/track-record` shows every verdict then vs now.
 4. **Act** — a trigger fires: alert + a Blink that derisks in one click. Armed mode: the agent derisks itself, within your policy.
 5. **Publish** — the verdict goes up as a shareable note, so the dissent is on the record.
 
@@ -46,6 +46,14 @@ and set one environment variable in the project settings:
 
 - `COINGECKO_API_KEY` — your CoinGecko Pro (Analyst) key. Without it,
   the onchain endpoints return 401 and investigations fail.
+
+The watch needs one more step in the Vercel dashboard: create a KV
+store (Storage → Create → KV) and link it to the project. Vercel
+injects `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`
+automatically; without them the watch runs but nothing persists across
+invocations (the verdict page shows no watch history). The daily cron
+in `vercel.json` pings `/api/watch` at 06:00 UTC as a backup; a
+30 minute external ping of the same endpoint is the primary schedule.
 
 No other setup is needed. On the Hobby plan, functions are capped at
 10 seconds. A single investigation takes about 6 seconds on the slow

@@ -10,6 +10,8 @@
 //        size= USD amount adds a "your amount" exit quote.
 //   GET  /portfolio?address=                rank a wallet's holdings by bear strength
 //        address is a Solana wallet address (read-only, no connection).
+//   GET  /track-record                     the watch record: verdicts then vs now
+//   GET  /api/watch                        run the autonomous watch (throttled)
 //   GET  /verdict/<file>                    a published verdict
 //   GET  /icon.png  |  /favicon.ico         the Dissent mark
 //   GET  /api/actions/derisk?mint=&pct=    Blink action metadata
@@ -25,7 +27,9 @@ import { proseCaseAgainst } from "../agent/prose.js";
 import { resolveInput, looksLikeMint } from "../agent/resolve.js";
 import { investigatePortfolio } from "../agent/portfolio.js";
 import { publishVerdict } from "../agent/publish.js";
-import { landingPage, howItWorksPage, verdictPage, verdictTextPage, portfolioPage, errorPage } from "./pages.js";
+import { getStore, readLastRun, readWatchEntry, readWatchList, writeWatchList } from "../agent/store.js";
+import { runWatch, watchVerdict } from "../watch/run.js";
+import { landingPage, howItWorksPage, verdictPage, verdictTextPage, portfolioPage, trackRecordPage, errorPage } from "./pages.js";
 import { iconBuffer } from "./icon.js";
 
 const RPC_URL = process.env.SOLANA_RPC || "https://api.mainnet-beta.solana.com";
@@ -139,13 +143,26 @@ export async function handleRequest(req, res) {
       }
       await withProse(verdict);
       const pub = publishVerdict(verdict);
+      // The verdict becomes a watch entry: its facts are the monitoring
+      // rules, and the watch investigates this mint again on a schedule.
+      // Best-effort only — a store failure never breaks the verdict.
+      let watch = null;
+      try {
+        const store = getStore();
+        await watchVerdict(verdict, store);
+        const list = await readWatchList(store);
+        await writeWatchList(store, [mint, ...list.filter((m) => m !== mint)]);
+        watch = await readWatchEntry(store, mint);
+      } catch {
+        // No store, no watch. The verdict still ships.
+      }
       const blink = buildActionGet({
         mint,
         symbol: verdict.figures?.symbol,
         pct: 50,
         baseUrl: baseUrl(req),
       });
-      return sendHtml(res, 200, verdictPage(verdict, { shareUrl: pub.url, blink }));
+      return sendHtml(res, 200, verdictPage(verdict, { shareUrl: pub.url, blink, watch }));
     }
 
     if (pathname === "/portfolio" && req.method === "GET") {
@@ -181,12 +198,35 @@ export async function handleRequest(req, res) {
           pct: 50,
           baseUrl: baseUrl(req),
         });
-        return sendHtml(res, 200, verdictPage(verdict, { shareUrl: `/verdict/${file}`, blink }));
+        let watch = null;
+        try {
+          watch = await readWatchEntry(getStore(), verdict.mint);
+        } catch {
+          // No store, no watch history. The verdict still ships.
+        }
+        return sendHtml(res, 200, verdictPage(verdict, { shareUrl: `/verdict/${file}`, blink, watch }));
       }
       if (existsSync(mdPath)) {
         return sendHtml(res, 200, verdictTextPage(readFileSync(mdPath, "utf8")));
       }
       return sendHtml(res, 404, errorPage(404, "Verdict not found", "That verdict does not exist, or it was published on another deployment. Run a fresh investigation from the home page."));
+    }
+
+    if (pathname === "/track-record" && req.method === "GET") {
+      const store = getStore();
+      const list = await readWatchList(store);
+      const entries = [];
+      for (const mint of list) {
+        const entry = await readWatchEntry(store, mint);
+        if (entry) entries.push(entry);
+      }
+      const lastRun = await readLastRun(store);
+      return sendHtml(res, 200, trackRecordPage(entries, lastRun));
+    }
+
+    if (pathname === "/api/watch" && req.method === "GET") {
+      const summary = await runWatch(await getClient(), getStore());
+      return send(res, 200, JSON.stringify(summary));
     }
 
     if (pathname === "/api/actions/derisk") {

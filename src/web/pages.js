@@ -171,7 +171,7 @@ footer{border-top:1px solid #E4DED2;margin-top:40px;padding-top:16px;font-size:1
 `;
 
 function layout({ title, body }) {
-  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/icon.png"><style>${CSS}</style></head><body><header class="site-header"><div class="site-header-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><nav class="site-nav"><a href="/how-it-works">How it works</a><a class="nav-cta" href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a></nav></div></header><div class="wrap">${body}</div><footer class="site-footer"><div class="site-footer-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><p>An AI agent for Solana. CoinGecko tells you the price. Dissent tells you whether you can leave.</p><nav><a href="/">Home</a><a href="/how-it-works">How it works</a><a href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a><a href="https://github.com/Isaiah-54/dissent-agent">GitHub</a></nav><p class="fine">Data by CoinGecko API · One click derisk via Solana Actions (Blinks) · Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents track.</p></div></footer></body></html>`;
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/icon.png"><style>${CSS}</style></head><body><header class="site-header"><div class="site-header-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><nav class="site-nav"><a href="/how-it-works">How it works</a><a class="nav-cta" href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a></nav></div></header><div class="wrap">${body}</div><footer class="site-footer"><div class="site-footer-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><p>An AI agent for Solana. CoinGecko tells you the price. Dissent tells you whether you can leave.</p><nav><a href="/">Home</a><a href="/how-it-works">How it works</a><a href="/track-record">Track record</a><a href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a><a href="https://github.com/Isaiah-54/dissent-agent">GitHub</a></nav><p class="fine">Data by CoinGecko API · One click derisk via Solana Actions (Blinks) · Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents track.</p></div></footer></body></html>`;
 }
 
 const HOW_IT_WORKS = [
@@ -326,7 +326,7 @@ function exitSection(f) {
   return `<h2 class="section">What selling actually returns</h2>${rows}`;
 }
 
-export function verdictPage(v, { shareUrl, blink } = {}) {
+export function verdictPage(v, { shareUrl, blink, watch } = {}) {
   const f = v.figures || {};
   const checkedAt = v.calls?.length ? v.calls[v.calls.length - 1].at : null;
   const checkedLabel = checkedAt ? fmtTime(checkedAt) : null;
@@ -362,6 +362,9 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
       .map((f) => `<li>${esc(f)}</li>`)
       .join("")}</ul></div>`;
   }
+  if (watch) {
+    body += watchSection(watch);
+  }
   if (v.couldNotVerify?.length) {
     body += `<h2 class="section">What Dissent could not verify</h2><ul class="plain">${v.couldNotVerify
       .map((c) => `<li>${esc(c)}</li>`)
@@ -379,6 +382,55 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
       .join("")}</ol>`;
   }
   return layout({ title: `${f.name ?? f.symbol ?? v.mint} verdict · Dissent`, body });
+}
+
+// The watch history for one token: what the autonomous loop has seen
+// since the verdict. Only rendered when a watch entry exists.
+function watchSection(watch) {
+  const history = watch.history || [];
+  const first = history[0];
+  const last = history.length ? history[history.length - 1] : null;
+  const alerts = watch.alerts || [];
+  let html = `<h2 class="section">Dissent is watching this token</h2><p class="section-sub">The verdict's facts became monitoring rules. The watch investigates this token again on a schedule and records an alert when a trigger fires.</p>`;
+  if (first?.bearStrength != null && last?.bearStrength != null && history.length > 1) {
+    html += `<p>Bear strength was ${esc(String(first.bearStrength))} at the verdict, ${esc(String(last.bearStrength))} now.</p>`;
+  }
+  if (alerts.length) {
+    html += `<ul class="plain">${alerts
+      .map(
+        (a) =>
+          `<li><strong>${esc(a.label)}</strong>${a.bearStrength != null ? ` · bear strength ${esc(String(a.bearStrength))} then` : ""} · ${esc(fmtTime(a.at))}</li>`
+      )
+      .join("")}</ul>`;
+  } else if (last?.at) {
+    html += `<p class="small muted">No alerts since the verdict. Last check ${esc(fmtTime(last.at))}.</p>`;
+  }
+  return html;
+}
+
+export function trackRecordPage(entries, lastRun) {
+  let body = `<p class="back"><a href="/">← Dissent</a></p>
+<p class="kicker">The track record</p>
+<h1 class="wordmark" style="font-size:34px">What Dissent said, and what happened next</h1>
+<p class="lede">Every verdict Dissent publishes is watched. The watch investigates each token again on a schedule, compares the numbers with the verdict, and records an alert when a trigger fires. This page is the record.</p>`;
+  if (lastRun) body += `<p class="small muted">Last watch run ${esc(fmtTime(lastRun))}.</p>`;
+  if (!entries.length) {
+    body += `<div class="okcard"><h3>Nothing watched yet</h3><p>Investigate a token and Dissent starts watching it from that verdict.</p></div>`;
+  } else {
+    body += entries
+      .map((e) => {
+        const first = e.history?.[0];
+        const last = e.history?.length ? e.history[e.history.length - 1] : null;
+        const thenBs = first?.bearStrength;
+        const nowBs = last?.bearStrength ?? e.bearStrength?.score;
+        const alertCount = (e.alerts || []).length;
+        return `<div class="card"><h2><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a>${e.symbol ? ` <span class="muted" style="font-size:16px">(${esc(e.symbol)})</span>` : ""}</h2>
+<p>Bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now.</p>
+<p class="small muted">${alertCount} alert${alertCount === 1 ? "" : "s"} · last checked ${e.updatedAt ? esc(fmtTime(e.updatedAt)) : "unknown"}</p></div>`;
+      })
+      .join("");
+  }
+  return layout({ title: "Track record · Dissent", body });
 }
 
 // Fallback for verdict files saved as markdown only (no JSON alongside).
