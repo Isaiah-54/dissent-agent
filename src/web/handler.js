@@ -96,7 +96,23 @@ export async function handleRequest(req, res) {
   if (pathname === "/api/app") pathname = "/";
   try {
     if (pathname === "/" && req.method === "GET") {
-      return sendHtml(res, 200, landingPage());
+      // The homepage live sections read the watch store: the latest
+      // verdict, the track record summary and the last watch run. A
+      // missing store renders honest empty states, never fake data.
+      let live = {};
+      try {
+        const store = getStore();
+        const list = await readWatchList(store);
+        const entries = [];
+        for (const mint of list.slice(0, 3)) {
+          const entry = await readWatchEntry(store, mint);
+          if (entry) entries.push(entry);
+        }
+        live = { latest: entries[0] ?? null, entries, lastRun: await readLastRun(store) };
+      } catch {
+        live = {};
+      }
+      return sendHtml(res, 200, landingPage(live));
     }
 
     if (pathname === "/how-it-works" && req.method === "GET") {

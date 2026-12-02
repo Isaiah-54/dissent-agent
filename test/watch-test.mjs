@@ -13,6 +13,7 @@ import {
   readWatchEntry,
   readWatchList,
   writeLastRun,
+  writeWatchEntry,
   writeWatchList,
 } from "../src/agent/store.js";
 import { runWatch, watchVerdict } from "../src/watch/run.js";
@@ -81,6 +82,15 @@ const mockClient = {
 
 const prevList = await readWatchList(store);
 const prevLastRun = await readLastRun(store);
+// The real watch list may already hold mints (from a local E2E run).
+// The mock client investigates any mint, so the run may check those
+// too. Snapshot their entries and restore them afterwards, so the test
+// never pollutes real watch state.
+const prevEntries = {};
+for (const m of prevList) {
+  const e = await readWatchEntry(store, m);
+  if (e) prevEntries[m] = e;
+}
 let pass = true;
 const check = (name, cond) => {
   console.log(`${cond ? "ok" : "FAIL"} - ${name}`);
@@ -103,7 +113,7 @@ try {
   scenario.volume = 90000;
   const run = await runWatch(mockClient, store, { minIntervalMs: 0 });
   const ids = run.alerts.map((a) => a.id);
-  check("watch run ran", run.ran === true && run.checked === 1);
+  check("watch run ran", run.ran === true && run.checked >= 1);
   check("liquidity drop fired", ids.includes("liquidity_drop"));
   check("volume dryup fired", ids.includes("volume_dryup"));
   check("bear strength move fired", ids.includes("bear_strength_moved"));
@@ -120,6 +130,7 @@ try {
   if (prevLastRun) await writeLastRun(store, prevLastRun);
   else rmSync("state/watch/watch--lastrun.json", { force: true });
   rmSync(`state/watch/watch--${MINT}.json`, { force: true });
+  for (const [m, e] of Object.entries(prevEntries)) await writeWatchEntry(store, e);
 }
 
 console.log(pass ? "WATCH TEST: PASS" : "WATCH TEST: FAIL");

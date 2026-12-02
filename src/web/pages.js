@@ -197,7 +197,61 @@ const HOW_IT_WORKS = [
   },
 ];
 
-export function landingPage() {
+// Homepage live sections: real application data, never decorative.
+// Each renders from the watch store when a verdict exists, and says so
+// plainly when nothing has been investigated yet.
+function liveIntelligenceSection(latest, lastRun) {
+  let html = `<div class="card"><h2>Live intelligence</h2>`;
+  if (latest) {
+    const bs = latest.bearStrength?.score;
+    const alertCount = (latest.alerts || []).length;
+    html += `<p>Latest verdict: <a href="/investigate?mint=${esc(latest.mint)}">${esc(latest.name ?? latest.symbol ?? latest.mint)}</a>${latest.symbol ? ` (${esc(latest.symbol)})` : ""} — bear strength ${bs != null ? `${esc(String(bs))} out of 100` : "unknown"}.</p><p class="small muted">Last checked ${latest.updatedAt ? esc(fmtTime(latest.updatedAt)) : "unknown"} · ${alertCount} alert${alertCount === 1 ? "" : "s"} since the verdict · watching${lastRun ? ` · watch last ran ${esc(fmtTime(lastRun))}` : ""}.</p>`;
+  } else {
+    html += `<p>No verdicts watched yet. Investigate a token and the latest verdict appears here, with its bear strength and monitoring status.</p>`;
+  }
+  return `${html}</div>`;
+}
+
+function evidenceSection(latest) {
+  let html = `<div class="card"><h2>Evidence, not opinions</h2>`;
+  if (latest?.figures) {
+    const f = latest.figures;
+    if (latest.facts?.length) {
+      html += `<p>The three facts that would prove the latest bear case wrong:</p><ul>${latest.facts.map((fact) => `<li>${esc(fact)}</li>`).join("")}</ul>`;
+    }
+    if (f.exit?.length) {
+      html += `<p>Exit simulation for <a href="/investigate?mint=${esc(latest.mint)}">${esc(latest.name ?? latest.symbol ?? latest.mint)}</a>:</p><ul>${f.exit
+        .map((e) => `<li>Selling $${esc(String(e.sizeUsd))} returns $${esc(String(e.receivedUsd))} (shortfall ${esc(String(e.shortfallPct))}%)</li>`)
+        .join("")}</ul>`;
+    }
+    html += `<p><a href="/investigate?mint=${esc(latest.mint)}">Read the full verdict</a></p>`;
+  } else {
+    html += `<p>No evidence yet. Investigate a token and its sourced figures, exit simulation and the reasoning behind the verdict appear here.</p>`;
+  }
+  return `${html}</div>`;
+}
+
+function accountabilitySection(entries) {
+  let html = `<div class="card"><h2>Accountability</h2>`;
+  if (entries?.length) {
+    html += `<p>What Dissent said, and what happened next:</p><ul>${entries
+      .slice(0, 3)
+      .map((e) => {
+        const first = e.history?.[0];
+        const last = e.history?.length ? e.history[e.history.length - 1] : null;
+        const thenBs = first?.bearStrength;
+        const nowBs = last?.bearStrength ?? e.bearStrength?.score;
+        const alertCount = (e.alerts || []).length;
+        return `<li><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a> — bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now, ${alertCount} alert${alertCount === 1 ? "" : "s"}</li>`;
+      })
+      .join("")}</ul><p><a href="/track-record">See the full track record</a></p>`;
+  } else {
+    html += `<p>No verdicts on the record yet. Every investigation is watched and recorded, so the track record grows from the first verdict.</p>`;
+  }
+  return `${html}</div>`;
+}
+
+export function landingPage({ latest, entries, lastRun } = {}) {
   const body = `
 <p class="kicker">An AI agent for Solana</p>
 <h1 class="wordmark">Dissent<span class="dot">.</span></h1>
@@ -220,6 +274,9 @@ export function landingPage() {
 </form>
 <p class="try">New here? <a href="#" id="try-bonk">Try it with BONK</a></p>
 </div>
+${liveIntelligenceSection(latest, lastRun)}
+${evidenceSection(latest)}
+${accountabilitySection(entries)}
 <div class="card"><h2>How it works</h2><p>Five steps, every time. No number without a source.</p><p><a class="btn" href="/how-it-works">See how it works</a></p></div>
 <script>
 (function(){
@@ -295,7 +352,7 @@ function figureGrid(f) {
   add("change30dPct", "30 day change", changeWord(f.change30dPct));
   add("drawdown30dPct", "30 day drawdown", f.drawdown30dPct != null ? `${f.drawdown30dPct}%` : null);
   add("volatility30dPct", "Daily volatility, 30 days", f.volatility30dPct != null ? `${f.volatility30dPct}%` : null);
-  add("top10SharePct", "Top 10 holders", f.top10SharePct != null ? `${f.top10SharePct}%` : null);
+  add("top10SharePct", "Top 10 accounts", f.top10SharePct != null ? `${f.top10SharePct}%` : null);
   add("turnover24h", "Volume / liquidity", f.turnover24h != null ? `${Math.round(f.turnover24h * 100) / 100}×` : null);
   return `<div class="grid">${cells.join("")}</div>`;
 }
@@ -338,6 +395,9 @@ export function verdictPage(v, { shareUrl, blink, watch } = {}) {
 ${v.resolvedFrom ? `<p class="small muted">Resolved ${esc(v.resolvedFrom)} to this mint.</p>` : ""}
 ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${bs ? `<div class="scorecard${bs.score > 60 ? " low" : ""}"><div><p class="lbl">Bear strength</p><p class="num">${esc(String(bs.score))} / 100</p></div><p class="word">${esc(bs.label)}</p></div><p class="small muted">Bear strength ${esc(String(bs.score))} out of 100: ${esc(scorePartsText(bs.parts))}.</p>` : ""}`;
   body += figureGrid(f);
+  if (f.top10SharePct != null) {
+    body += `<p class="small muted">Top 10 accounts are token accounts, which can include pools, exchanges and contracts, not necessarily 10 people.</p>`;
+  }
   body += historyChart(f);
   body += exitSection(f);
   if (v.risks?.length) {
@@ -346,7 +406,7 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
         (r) =>
           `<div class="risk"><h3>${esc(r.rank)}. ${esc(r.title)}</h3><ul>${(r.figures || [])
             .map((fig) => `<li>${esc(fig.label)}: <strong>${esc(fig.value)}</strong></li>`)
-            .join("")}</ul>${r.flipsIf ? `<p class="flip">What would flip it: ${esc(r.flipsIf)}</p>` : ""}</div>`
+            .join("")}</ul>${r.confidence ? `<p class="small muted">Confidence: ${esc(r.confidence)}${r.confidenceNote ? ` — ${esc(r.confidenceNote)}` : ""}</p>` : ""}${r.flipsIf ? `<p class="flip">What would flip it: ${esc(r.flipsIf)}</p>` : ""}</div>`
       )
       .join("");
     body += `<h2 class="section">The case against holding</h2>${v.caseAgainst ? `<p>${esc(v.caseAgainst)}</p>` : ""}${risks}`;
@@ -361,6 +421,9 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
     body += `<div class="callout"><h3>The three facts that would prove you wrong</h3><ul>${v.facts
       .map((f) => `<li>${esc(f)}</li>`)
       .join("")}</ul></div>`;
+  }
+  if (v.figures?.security) {
+    body += securitySection(v.figures.security);
   }
   if (watch) {
     body += watchSection(watch);
@@ -394,6 +457,21 @@ function watchSection(watch) {
   let html = `<h2 class="section">Dissent is watching this token</h2><p class="section-sub">The verdict's facts became monitoring rules. The watch investigates this token again on a schedule and records an alert when a trigger fires.</p>`;
   if (first?.bearStrength != null && last?.bearStrength != null && history.length > 1) {
     html += `<p>Bear strength was ${esc(String(first.bearStrength))} at the verdict, ${esc(String(last.bearStrength))} now.</p>`;
+    // Then vs now on the watched numbers, from the stored snapshots.
+    const changes = [];
+    const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+    const pctChange = (a, b) => {
+      if (!Number.isFinite(a) || !Number.isFinite(b) || a === 0) return null;
+      return Math.round(((b - a) / a) * 1000) / 10;
+    };
+    const liq = pctChange(first.liquidityUsd, last.liquidityUsd);
+    if (liq != null && liq !== 0) changes.push(`Liquidity ${money(first.liquidityUsd)} to ${money(last.liquidityUsd)} (${liq > 0 ? "+" : ""}${liq}%)`);
+    const vol = pctChange(first.volume24hUsd, last.volume24hUsd);
+    if (vol != null && vol !== 0) changes.push(`24h volume ${money(first.volume24hUsd)} to ${money(last.volume24hUsd)} (${vol > 0 ? "+" : ""}${vol}%)`);
+    if (Number.isFinite(first.top10SharePct) && Number.isFinite(last.top10SharePct) && first.top10SharePct !== last.top10SharePct) {
+      changes.push(`Top 10 accounts ${first.top10SharePct}% to ${last.top10SharePct}%`);
+    }
+    if (changes.length) html += `<ul class="plain">${changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`;
   }
   if (alerts.length) {
     html += `<ul class="plain">${alerts
@@ -405,6 +483,26 @@ function watchSection(watch) {
   } else if (last?.at) {
     html += `<p class="small muted">No alerts since the verdict. Last check ${esc(fmtTime(last.at))}.</p>`;
   }
+  return html;
+}
+
+function securitySection(s) {
+  const mint = s.mintAuthoritySet ? "Set — more supply can be minted" : "Renounced";
+  const freeze = s.freezeAuthoritySet ? "Set — accounts can be frozen" : "Renounced";
+  let html = `<h2 class="section">Security</h2><p class="section-sub">RugCheck report, checked ${esc(fmtTime(s.at))}.</p><ul class="plain"><li>Mint authority: <strong>${esc(mint)}</strong></li><li>Freeze authority: <strong>${esc(freeze)}</strong></li>`;
+  if (s.scoreNormalised != null) {
+    html += `<li>RugCheck risk score: <strong>${esc(String(s.scoreNormalised))} / 100</strong> (higher means more risk flags)</li>`;
+  }
+  if (s.totalHolders != null) html += `<li>Total holders: <strong>${esc(String(s.totalHolders))}</strong></li>`;
+  html += `</ul>`;
+  if (s.risks?.length) {
+    html += `<ul class="plain">${s.risks
+      .map((r) => `<li><strong>${esc(r.name)}</strong> (${esc(r.level)})${r.description ? ` — ${esc(r.description)}` : ""}</li>`)
+      .join("")}</ul>`;
+  } else {
+    html += `<p class="small muted">RugCheck lists no risk flags for this token.</p>`;
+  }
+  if (s.rugged) html += `<p><strong>RugCheck flags this token as rugged.</strong></p>`;
   return html;
 }
 

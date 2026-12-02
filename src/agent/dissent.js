@@ -10,6 +10,7 @@
 // structure into the written bear case in a later step. The structure is
 // the product: it is what the watch loop and the actions are built on.
 import { sellQuote, WSOL } from "../solana/jupiter.js";
+import { fetchRugcheck } from "../solana/rugcheck.js";
 
 const SIZES = [1000, 5000, 10000];
 
@@ -28,14 +29,16 @@ export async function investigate(client, mint, opts = {}) {
   // only the mint, so they run in parallel instead of one after another:
   // the wall time is the slowest call, not the sum. That is what keeps a
   // single investigation inside the 10 second Vercel function limit.
-  const [tok, pools, holders] = await Promise.all([
+  const [tok, pools, holders, sec] = await Promise.all([
     client.token(mint),
     client.tokenPools(mint),
     client.topHolders(mint),
+    fetchRugcheck(mint),
   ]);
   note(tok);
   note(pools);
   note(holders);
+  note(sec);
   const t = attr(tok);
   if (!t) {
     // A 404 here means CoinGecko has no token at this address. A wallet
@@ -113,6 +116,16 @@ export async function investigate(client, mint, opts = {}) {
     figures.holderCount = rows.length || null;
   } else {
     couldNotVerify.push(`top holders (endpoint returned ${holders?.status ?? "?"})`);
+  }
+
+  // Security: RugCheck is the one security source. A missing report is
+  // a missing figure, never a risk and never a zero: it lands in
+  // couldNotVerify and the score does not move.
+  if (sec?.ok && sec.security) {
+    figures.security = sec.security;
+  } else {
+    figures.security = null;
+    couldNotVerify.push("security flags (RugCheck unreachable)");
   }
 
   // Pillar 4: exit — what selling a size actually returns (Jupiter quote).
@@ -229,10 +242,42 @@ export async function investigate(client, mint, opts = {}) {
     risks.push({
       id: "top10",
       rank: 0,
-      title: "A few wallets own most of it",
-      flipsIf: "The top 10 holders fall below 50%.",
-      figures: [{ label: "top 10 share", value: `${figures.top10SharePct}%`, source: "top_holders" }],
+      title: "A few accounts own most of it",
+      flipsIf: "The top 10 accounts fall below 50%.",
+      figures: [{ label: "top 10 accounts share", value: `${figures.top10SharePct}%`, source: "top_holders" }],
     });
+  }
+  // Security risks come from the RugCheck report, not from a model. A
+  // set mint authority means more supply can be created; a set freeze
+  // authority means accounts can be frozen. Both are falsifiable: the
+  // risk clears when the authority is renounced.
+  const secFig = figures.security;
+  if (secFig?.mintAuthoritySet) {
+    risks.push({
+      id: "mintAuthority",
+      rank: 0,
+      title: "More supply can be minted",
+      flipsIf: "The mint authority is renounced.",
+      figures: [{ label: "mint authority", value: "set", source: "rugcheck" }],
+    });
+  }
+  if (secFig?.freezeAuthoritySet) {
+    risks.push({
+      id: "freezeAuthority",
+      rank: 0,
+      title: "Accounts can be frozen",
+      flipsIf: "The freeze authority is renounced.",
+      figures: [{ label: "freeze authority", value: "set", source: "rugcheck" }],
+    });
+  }
+  // Confidence per risk: High when every figure came from a live call at
+  // token level. Medium when a figure fell back to pool level data, which
+  // is one step removed from the token itself. A risk never claims more
+  // certainty than its weakest figure.
+  for (const r of risks) {
+    const pooled = (r.figures || []).some((f) => f.source === "deepest pool");
+    r.confidence = pooled ? "Medium" : "High";
+    if (pooled) r.confidenceNote = "A figure here is pool level, not token level.";
   }
   risks.forEach((r, i) => (r.rank = i + 1));
 
@@ -260,7 +305,7 @@ export function bestCaseFor(figures) {
   const cands = [];
   const top10 = Number(figures.top10SharePct);
   if (Number.isFinite(top10) && top10 >= 20) {
-    cands.push({ near: top10 / 50, text: `The top 10 holders own ${top10}% of the supply.` });
+    cands.push({ near: top10 / 50, text: `The top 10 accounts own ${top10}% of the supply.` });
   }
   const turn = Number(figures.turnover24h);
   if (Number.isFinite(turn) && turn >= 5 && turn <= 10) {
@@ -323,8 +368,8 @@ export function caseAgainst(figures, risks) {
       case "top10": {
         const pct = Number(figures.top10SharePct);
         return Number.isFinite(pct)
-          ? `A small group of wallets controls ${pct}% of supply. At current liquidity, coordinated selling by the top holders would move the price before you can fully leave.`
-          : "A small group of wallets controls most of the supply.";
+          ? `A small group of accounts controls ${pct}% of supply. At current liquidity, coordinated selling by the top accounts would move the price before you can fully leave.`
+          : "A small group of accounts controls most of the supply.";
       }
       default:
         return top.title;
@@ -344,7 +389,9 @@ const TRIPWIRES = {
   noExitRoute: "Jupiter stops finding a route to sell.",
   exitShortfall: "Selling $10,000 loses more than 5%.",
   turnover: "24h volume rises above 10 times liquidity.",
-  top10: "The top 10 holders rise above 50%.",
+  top10: "The top 10 accounts rise above 50%.",
+  mintAuthority: "The mint authority is set.",
+  freezeAuthority: "The freeze authority is set.",
 };
 function factsFor(figures, risks) {
   const facts = [];
@@ -352,7 +399,7 @@ function factsFor(figures, risks) {
     if (r.flipsIf) facts.push(r.flipsIf);
   }
   const fired = new Set(risks.map((r) => r.id));
-  for (const id of ["noExitRoute", "exitShortfall", "turnover", "top10"]) {
+  for (const id of ["noExitRoute", "exitShortfall", "turnover", "top10", "mintAuthority", "freezeAuthority"]) {
     if (facts.length >= 3) break;
     if (!fired.has(id)) facts.push(TRIPWIRES[id]);
   }
@@ -387,8 +434,9 @@ export function historyStats(closes) {
 
 // Exit score: 0 to 100, how easily you can leave. 100 is a free exit;
 // 0 is no exit at all. The formula is Dissent's judgment, not a market
-// fact: the $10,000 exit shortfall costs up to 40 points, concentration
-// and thin liquidity cost the rest. Documented in ARCHITECTURE.md.
+// fact: the $10,000 exit shortfall costs up to 40 points, concentration,
+// thin liquidity and security flags cost the rest. Documented in
+// ARCHITECTURE.md.
 // The parts are the deductions that built the score, so the verdict page
 // can show the working instead of just the number.
 export function exitScore(figures) {
@@ -427,6 +475,24 @@ export function exitScore(figures) {
       parts.push({ label: "Thin liquidity", points: 10 });
       s -= 10;
     }
+  }
+  // Security, from the RugCheck report only. A set mint authority means
+  // supply can grow; a set freeze authority means accounts can be
+  // frozen; a danger-level flag is a named risk from the report. Warn
+  // level flags do not move the score. A missing report moves nothing.
+  const secFig = figures.security;
+  if (secFig?.mintAuthoritySet) {
+    parts.push({ label: "Mint authority set", points: 15 });
+    s -= 15;
+  }
+  if (secFig?.freezeAuthoritySet) {
+    parts.push({ label: "Freeze authority set", points: 10 });
+    s -= 10;
+  }
+  const danger = (secFig?.risks || []).filter((r) => r.level === "danger");
+  for (const d of danger.slice(0, 2)) {
+    parts.push({ label: `RugCheck danger flag: ${d.name}`, points: 10 });
+    s -= 10;
   }
   s = Math.max(0, Math.min(100, Math.round(s)));
   const label =

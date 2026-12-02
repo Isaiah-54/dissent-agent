@@ -10,15 +10,15 @@ Track: **AI Agents** — Long Tail, CoinGecko API x Superteam, 1–15 Dec 2026.
 
 ## The loop
 
-1. **Investigate** — price history, liquidity and exit depth, holder concentration, volume, drawdown and volatility. All live CoinGecko data.
-2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and the bear strength score with its breakdown. No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk. The memo paragraph is written by Gemini (free tier) from the structured numbers when `GEMINI_API_KEY` is set; without a key, or if the model fails, the structured text ships instead.
+1. **Investigate** — price history, liquidity and exit depth, holder concentration, volume, drawdown and volatility, plus security flags from RugCheck (mint and freeze authority, risk score, named risks). All live data.
+2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and the bear strength score with its breakdown. Every risk shows a confidence (High when every figure came from a live call at token level, Medium when a figure fell back to pool level data). No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk. The memo paragraph is written by Gemini (free tier) from the structured numbers when `GEMINI_API_KEY` is set; without a key, or if the model fails, the structured text ships instead.
 3. **Watch** — the agent sets its own triggers from the verdict (top holder sells, liquidity drops, volume dries up) and keeps watching: every investigation is watched automatically, `GET /api/watch` re-investigates on a schedule and records alerts, and `/track-record` shows every verdict then vs now.
 4. **Act** — a trigger fires: alert + a Blink that derisks in one click. Armed mode: the agent derisks itself, within your policy.
 5. **Publish** — the verdict goes up as a shareable note, so the dissent is on the record.
 
 ## How CoinGecko API is used
 
-Every figure comes from the CoinGecko Pro API (Analyst plan for hackathon builders): onchain token prices and pool OHLCV, token pools, top holders, simple price for SOL, and token prices for wallet holdings. The agent cites the API call behind every number, the way the Builder Kit's market-agent recipe does. Wallet holdings themselves are read from Solana RPC (token accounts by owner), priced with CoinGecko token prices; the exit quotes come from Jupiter. Drawdown and volatility are arithmetic on the 30 day close series the OHLCV call already returned.
+Every figure comes from the CoinGecko Pro API (Analyst plan for hackathon builders): onchain token prices and pool OHLCV, token pools, top holders, simple price for SOL, and token prices for wallet holdings. The agent cites the API call behind every number, the way the Builder Kit's market-agent recipe does. Wallet holdings themselves are read from Solana RPC (token accounts by owner), priced with CoinGecko token prices; the exit quotes come from Jupiter; the security flags come from RugCheck (free, no key). Drawdown and volatility are arithmetic on the 30 day close series the OHLCV call already returned.
 
 Data by CoinGecko API.
 
