@@ -11,7 +11,7 @@
 // the product: it is what the watch loop and the actions are built on.
 import { sellQuote, WSOL } from "../solana/jupiter.js";
 
-const SIZES = [1000, 10000];
+const SIZES = [1000, 5000, 10000];
 
 function attr(res) {
   return res?.ok ? res.data?.data?.attributes ?? null : null;
