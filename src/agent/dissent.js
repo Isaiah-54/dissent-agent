@@ -29,10 +29,17 @@ export async function investigate(client, mint, opts = {}) {
   note(tok);
   const t = attr(tok);
   if (!t) {
+    // A 404 here means CoinGecko has no token at this address. A wallet
+    // address looks exactly like a mint, so say so plainly and point at
+    // the portfolio check instead of leaking the raw API payload.
+    const notAToken = tok?.status === 404;
     return {
       mint,
       ok: false,
-      error: `token lookup failed: ${tok?.status ?? "?"} ${tok?.error ?? ""}`.slice(0, 200),
+      code: notAToken ? "NOT_A_TOKEN" : undefined,
+      error: notAToken
+        ? "No token found at that address. If you pasted a wallet address, use the 'Check a whole wallet' section on the home page instead."
+        : "The token lookup failed. Please try again.",
       calls,
       couldNotVerify: ["token facts"],
     };

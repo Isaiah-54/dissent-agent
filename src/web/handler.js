@@ -113,6 +113,9 @@ export async function handleRequest(req, res) {
       const sizeUsd = sizeParam ? Number(sizeParam) : undefined;
       const verdict = await investigate(client, mint, { sizeUsd });
       if (!verdict.ok) {
+        if (verdict.code === "NOT_A_TOKEN") {
+          return sendHtml(res, 400, errorPage(400, "Not a token", verdict.error));
+        }
         return sendHtml(res, 500, errorPage(500, "Investigation failed", verdict.error || "The investigation could not run. Please try again."));
       }
       if (resolved.resolvedFrom) {
