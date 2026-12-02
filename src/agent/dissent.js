@@ -247,6 +247,24 @@ export async function investigate(client, mint, opts = {}) {
       figures: [{ label: "top 10 accounts share", value: `${figures.top10SharePct}%`, source: "top_holders" }],
     });
   }
+  // Price instability: the exit quote is a snapshot. A token that fell
+  // hard from its 30 day peak, or swings several percent a day, may not
+  // trade at the quoted price by the time a sale lands. The risk fires
+  // when either leg crosses its line; the flip needs both legs to clear.
+  const dd = Number(figures.drawdown30dPct);
+  const vol = Number(figures.volatility30dPct);
+  if ((Number.isFinite(dd) && dd > 30) || (Number.isFinite(vol) && vol > 5)) {
+    const figs = [];
+    if (Number.isFinite(dd) && dd > 30) figs.push({ label: "30 day drawdown", value: `${dd}%`, source: "deepest pool" });
+    if (Number.isFinite(vol) && vol > 5) figs.push({ label: "daily price swings", value: `${vol}%`, source: "deepest pool" });
+    risks.push({
+      id: "priceUnstable",
+      rank: 0,
+      title: "The price swings too much to trust the exit quote",
+      flipsIf: "The 30 day drawdown falls below 30% and daily price swings fall below 5%.",
+      figures: figs,
+    });
+  }
   // Security risks come from the RugCheck report, not from a model. A
   // set mint authority means more supply can be created; a set freeze
   // authority means accounts can be frozen. Both are falsifiable: the
@@ -340,6 +358,16 @@ export function bestCaseFor(figures) {
           : `Only $${Math.round(liq).toLocaleString("en-US")} of liquidity backs it.`,
     });
   }
+  // Near the price instability lines: a drawdown or daily swings just
+  // under the risk thresholds are still the strongest available case.
+  const dd = Number(figures.drawdown30dPct);
+  if (Number.isFinite(dd) && dd >= 20 && dd <= 30) {
+    cands.push({ near: dd / 30, text: `The price fell ${dd}% from its 30 day peak.` });
+  }
+  const vol = Number(figures.volatility30dPct);
+  if (Number.isFinite(vol) && vol >= 3 && vol <= 5) {
+    cands.push({ near: vol / 5, text: `The price moves ${vol}% a day on average.` });
+  }
   cands.sort((a, b) => b.near - a.near);
   return cands.slice(0, 3).map((c) => c.text);
 }
@@ -371,6 +399,16 @@ export function caseAgainst(figures, risks) {
           ? `A small group of accounts controls ${pct}% of supply. At current liquidity, coordinated selling by the top accounts would move the price before you can fully leave.`
           : "A small group of accounts controls most of the supply.";
       }
+      case "priceUnstable": {
+        const dd = Number(figures.drawdown30dPct);
+        const vol = Number(figures.volatility30dPct);
+        const bits = [];
+        if (Number.isFinite(dd) && dd > 30) bits.push(`fell ${dd}% from its 30 day peak`);
+        if (Number.isFinite(vol) && vol > 5) bits.push(`moves ${vol}% a day on average`);
+        return bits.length
+          ? `The price ${bits.join(" and ")}. The exit quote is a snapshot that may not hold by the time you sell.`
+          : top.title;
+      }
       default:
         return top.title;
     }
@@ -390,6 +428,7 @@ const TRIPWIRES = {
   exitShortfall: "Selling $10,000 loses more than 5%.",
   turnover: "24h volume rises above 10 times liquidity.",
   top10: "The top 10 accounts rise above 50%.",
+  priceUnstable: "The price falls more than 30% from its 30 day peak or swings more than 5% a day.",
   mintAuthority: "The mint authority is set.",
   freezeAuthority: "The freeze authority is set.",
 };
@@ -399,7 +438,7 @@ function factsFor(figures, risks) {
     if (r.flipsIf) facts.push(r.flipsIf);
   }
   const fired = new Set(risks.map((r) => r.id));
-  for (const id of ["noExitRoute", "exitShortfall", "turnover", "top10", "mintAuthority", "freezeAuthority"]) {
+  for (const id of ["noExitRoute", "exitShortfall", "turnover", "top10", "priceUnstable", "mintAuthority", "freezeAuthority"]) {
     if (facts.length >= 3) break;
     if (!fired.has(id)) facts.push(TRIPWIRES[id]);
   }
@@ -435,7 +474,9 @@ export function historyStats(closes) {
 // Exit score: 0 to 100, how easily you can leave. 100 is a free exit;
 // 0 is no exit at all. The formula is Dissent's judgment, not a market
 // fact: the $10,000 exit shortfall costs up to 40 points, concentration,
-// thin liquidity and security flags cost the rest. Documented in
+// thin liquidity, price instability and security flags cost the rest.
+// A 30 day drawdown above 50% costs 10, above 30% costs 5; daily price
+// swings above 8% cost 8, above 5% cost 4. Documented in
 // ARCHITECTURE.md.
 // The parts are the deductions that built the score, so the verdict page
 // can show the working instead of just the number.
@@ -474,6 +515,34 @@ export function exitScore(figures) {
     } else if (figures.liquidityUsd < 100000) {
       parts.push({ label: "Thin liquidity", points: 10 });
       s -= 10;
+    }
+  }
+  // Price instability: the exit quote is a snapshot, and a token whose
+  // price fell hard from its 30 day peak or swings several percent a
+  // day may not trade at the quoted price by the time a sale lands.
+  // The lines are set where the move stops looking like ordinary
+  // memecoin noise: a 30% drawdown is a broken trend, 5% daily swings
+  // are a rough ride, and the top tiers (50% drawdown, 8% daily) are
+  // the kind of instability that strands sellers. A missing history
+  // figure moves nothing, same as a missing liquidity figure.
+  const dd = Number(figures.drawdown30dPct);
+  if (Number.isFinite(dd)) {
+    if (dd > 50) {
+      parts.push({ label: "30 day drawdown", points: 10 });
+      s -= 10;
+    } else if (dd > 30) {
+      parts.push({ label: "30 day drawdown", points: 5 });
+      s -= 5;
+    }
+  }
+  const vol = Number(figures.volatility30dPct);
+  if (Number.isFinite(vol)) {
+    if (vol > 8) {
+      parts.push({ label: "Daily price swings", points: 8 });
+      s -= 8;
+    } else if (vol > 5) {
+      parts.push({ label: "Daily price swings", points: 4 });
+      s -= 4;
     }
   }
   // Security, from the RugCheck report only. A set mint authority means

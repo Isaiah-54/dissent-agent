@@ -136,6 +136,18 @@ check("armed sentence is gone", !how.includes("Armed auto derisk"));
 const store = getStore();
 const prevList = await readWatchList(store);
 const prevLastRun = await readLastRun(store);
+// The mock client investigates any mint in the real watch list, so the
+// run may check those too. Snapshot their entries and restore them
+// afterwards, or the mock snapshots (liquidity 100000, bear strength 0)
+// pollute real watch state and record false downgrades — as happened
+// on 2 Dec, when this section wrote mock 0s into the GOAT, POPCAT and
+// MOODENG entries and recorded downgrades that never happened.
+import { readWatchEntry as readEntryForAudit, writeWatchEntry as writeEntryForAudit } from "../src/agent/store.js";
+const prevEntries = {};
+for (const m of prevList) {
+  const e = await readEntryForAudit(store, m);
+  if (e) prevEntries[m] = e;
+}
 try {
   const MINT = "TESTAUDIT11111111111111111111111111111111";
   await watchVerdict(
@@ -157,6 +169,7 @@ try {
   if (prevLastRun) await writeLastRun(store, prevLastRun);
   else rmSync("state/watch/watch--lastrun.json", { force: true });
   rmSync("state/watch/watch--TESTAUDIT11111111111111111111111111111111.json", { force: true });
+  for (const [m, e] of Object.entries(prevEntries)) await writeEntryForAudit(store, e);
 }
 
 // 11. Store accepts both Vercel KV variable name pairs.

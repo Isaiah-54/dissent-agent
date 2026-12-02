@@ -19,6 +19,7 @@ import { investigate } from "../agent/dissent.js";
 import { evaluateTriggers } from "./triggers.js";
 import {
   MAX_ALERTS,
+  MAX_DOWNGRADES,
   MAX_HISTORY,
   readLastRun,
   readWatchEntry,
@@ -28,6 +29,19 @@ import {
 } from "../agent/store.js";
 
 const BEAR_MOVE_POINTS = 10;
+
+// A downgrade: the bear strength fell by 10 points or more since the
+// previous snapshot. That is Dissent's own call getting weaker, so it is
+// recorded as a downgrade event, not just an alert: the track record
+// keeps the miss. A fall of 9, a rise, or a first snapshot is not a
+// downgrade. Pure: the watch run adds the timestamp and labels.
+export const DOWNGRADE_POINTS = 10;
+export function detectDowngrade(prevScore, newScore) {
+  if (typeof prevScore !== "number" || typeof newScore !== "number") return null;
+  const drop = prevScore - newScore;
+  if (drop < DOWNGRADE_POINTS) return null;
+  return { from: prevScore, to: newScore, drop };
+}
 
 function snapshotOf(verdict) {
   const f = verdict.figures || {};
@@ -59,6 +73,10 @@ export async function watchVerdict(verdict, store) {
     updatedAt: new Date().toISOString(),
     history: [...(prev.history || []), snapshotOf(verdict)].slice(-MAX_HISTORY),
     alerts: prev.alerts || [],
+    // Downgrades are recorded by the watch run, but a manual
+    // re-investigation must not erase them: the record keeps the miss
+    // even when the verdict is refreshed from the page.
+    downgrades: prev.downgrades || [],
   };
   const res = await writeWatchEntry(store, entry);
   return { ok: res.ok };
@@ -93,7 +111,8 @@ export async function runWatch(client, store, { minIntervalMs = 10 * 60 * 1000 }
         bearStrength: verdict.bearStrength?.score ?? null,
         action: t.action,
       }));
-      const prevScore = prev.bearStrength?.score;
+      const prevSnap = (prev.history || []).length ? prev.history[prev.history.length - 1] : null;
+      const prevScore = prevSnap?.bearStrength ?? prev.bearStrength?.score;
       const newScore = verdict.bearStrength?.score;
       if (
         typeof prevScore === "number" &&
@@ -110,6 +129,21 @@ export async function runWatch(client, store, { minIntervalMs = 10 * 60 * 1000 }
           action: "alert + Blink",
         });
       }
+      // A fall of 10 points or more is a downgrade: Dissent's earlier
+      // call was too strong. It is stored on the entry alongside the
+      // snapshots, newest first, so the track record can show it.
+      const downgrade = detectDowngrade(prevScore, newScore);
+      const downgrades = downgrade
+        ? [
+            {
+              at: now.toISOString(),
+              ...downgrade,
+              fromLabel: prev.bearStrength?.label ?? null,
+              toLabel: verdict.bearStrength?.label ?? null,
+            },
+            ...(prev.downgrades || []),
+          ].slice(0, MAX_DOWNGRADES)
+        : prev.downgrades || [];
       const entry = {
         ...prev,
         name: verdict.figures?.name ?? prev.name,
@@ -120,6 +154,7 @@ export async function runWatch(client, store, { minIntervalMs = 10 * 60 * 1000 }
         updatedAt: now.toISOString(),
         history: [...(prev.history || []), snapshotOf(verdict)].slice(-MAX_HISTORY),
         alerts: [...newAlerts, ...(prev.alerts || [])].slice(0, MAX_ALERTS),
+        downgrades,
       };
       await writeWatchEntry(store, entry);
       return { checked: 1, alerts: newAlerts };

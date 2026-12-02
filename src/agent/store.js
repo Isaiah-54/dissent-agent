@@ -26,6 +26,7 @@ export const LAST_RUN_KEY = "watch:lastrun";
 export const MAX_WATCHED = 10;
 export const MAX_HISTORY = 30;
 export const MAX_ALERTS = 20;
+export const MAX_DOWNGRADES = 10;
 
 export function watchKey(mint) {
   return `watch:${mint}`;

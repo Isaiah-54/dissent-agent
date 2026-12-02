@@ -479,6 +479,19 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
   return layout({ title: `${f.name ?? f.symbol ?? v.mint} verdict · Dissent`, body });
 }
 
+// A downgrade, shown where the track record lives: Dissent's own call
+// got weaker, so the page says so plainly, with the numbers and the date.
+function downgradeBlock(name, downgrades) {
+  if (!downgrades?.length) return "";
+  const rows = downgrades
+    .map(
+      (d) =>
+        `<p>Bear strength fell from ${esc(String(d.from))}${d.fromLabel ? ` (${esc(d.fromLabel)})` : ""} to ${esc(String(d.to))}${d.toLabel ? ` (${esc(d.toLabel)})` : ""} on ${esc(fmtTime(d.at))}, a fall of ${esc(String(d.drop))} points.</p>`
+    )
+    .join("");
+  return `<div class="warncard"><h3>Dissent was wrong about ${esc(name)}</h3>${rows}<p>The earlier bear case was too strong, and the record keeps the miss.</p></div>`;
+}
+
 // The watch history for one token: what the autonomous loop has seen
 // since the verdict. Only rendered when a watch entry exists.
 function watchSection(watch) {
@@ -505,6 +518,7 @@ function watchSection(watch) {
     }
     if (changes.length) html += `<ul class="plain">${changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`;
   }
+  html += downgradeBlock(watch.name ?? watch.symbol ?? "this token", watch.downgrades);
   if (alerts.length) {
     html += `<ul class="plain">${alerts
       .map(
@@ -557,6 +571,7 @@ export function trackRecordPage(entries, lastRun) {
         const sym = shownSymbol(e.name, e.symbol);
         return `<div class="card"><h2><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a>${sym ? ` <span class="muted" style="font-size:16px">(${esc(sym)})</span>` : ""}</h2>
 <p>Bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now.</p>
+${downgradeBlock(e.name ?? e.symbol ?? e.mint, e.downgrades)}
 <p class="small muted">${alertCount} alert${alertCount === 1 ? "" : "s"} · last checked ${e.updatedAt ? esc(fmtTime(e.updatedAt)) : "unknown"}</p></div>`;
       })
       .join("");
