@@ -1,9 +1,9 @@
 // Dissent web pages — one shared design for the local server and Vercel.
 //
-// Editorial light theme, mobile-first: every page fits a 390px phone
-// with no sideways scroll. No external assets, no dependencies — the CSS
-// is inline so the pages work identically on localhost and on Vercel.
-// All user-visible text is en-GB.
+// KineTex dark dashboard theme, mobile-first: every page fits a 390px
+// phone with no sideways scroll. No external assets, no dependencies —
+// the CSS is inline so the pages work identically on localhost and on
+// Vercel. All user-visible text is en-GB.
 
 import { dataConfidence } from "../agent/dissent.js";
 
@@ -55,15 +55,60 @@ function historyChart(f) {
   const change = f.change30dPct;
   const changeText =
     change === null || change === undefined ? "" : ` · 30 day change ${changeWord(change)}`;
-  // The line follows the direction: green for a rise, red for a fall.
-  // The caption dates the range, so the chart is not just a shape.
+  // The line follows the direction: bright green for a rise, red for
+  // a fall. The caption dates the range, so the chart is not just a
+  // shape. The range pills re-render from the same closes, so 1W shows
+  // the last 7 days and 1M shows all 30; nothing is invented.
   const up = last >= first;
-  const stroke = up ? "#1E7A34" : "#B42318";
-  const fill = up ? "rgba(30,122,52,0.06)" : "rgba(180,35,24,0.06)";
+  const stroke = up ? "#2EE66B" : "#F0524D";
+  const fill = up ? "rgba(46,230,107,0.08)" : "rgba(240,82,77,0.08)";
   const end = new Date();
   const start = new Date(end.getTime() - (pts.length - 1) * 24 * 60 * 60 * 1000);
   const fmtDay = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `<div class="chart"><h3>Price, last 30 days</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price chart, last 30 days"><polygon points="${area}" fill="${fill}"/><polyline points="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><p class="cap">From ${fmtPrice(first)} on ${fmtDay(start)} to ${fmtPrice(last)} on ${fmtDay(end)}${changeText}</p></div>`;
+  const closesJson = JSON.stringify(pts);
+  return `<div class="chart" data-chart data-closes='${closesJson}'><div class="chart-head"><h3>Price, last 30 days</h3><div class="range-pills" role="group" aria-label="Chart range"><button type="button" data-range="7">1W</button><button type="button" data-range="30" class="active" aria-pressed="true">1M</button></div></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price chart, last 30 days"><polygon points="${area}" fill="${fill}"/><polyline points="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><p class="cap">From ${fmtPrice(first)} on ${fmtDay(start)} to ${fmtPrice(last)} on ${fmtDay(end)}${changeText}</p></div><script>(function(){var c=document.querySelector('[data-chart]');if(!c)return;var all=JSON.parse(c.getAttribute('data-closes'));var svg=c.querySelector('svg');var line=svg.querySelector('polyline');var area=svg.querySelector('polygon');var cap=c.querySelector('.cap');var pills=c.querySelectorAll('[data-range]');function fmtP(n){if(n>=1000)return '$'+Math.round(n).toLocaleString('en-US');if(n>=1)return '$'+n.toFixed(2);return '$'+Number(n.toPrecision(3));}function fmtD(d){return d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});}function render(n){var p=all.slice(-n);var W=600,H=180,P=8;var min=Math.min.apply(null,p),max=Math.max.apply(null,p);var span=max-min||1;var xy=p.map(function(v,i){var x=P+(i*(W-2*P))/(p.length-1);var y=P+(1-(v-min)/span)*(H-2*P);return [Math.round(x*10)/10,Math.round(y*10)/10];});var l=xy.map(function(q){return q[0]+','+q[1];}).join(' ');line.setAttribute('points',l);area.setAttribute('points',P+','+(H-P)+' '+l+' '+(W-P)+','+(H-P));var up=p[p.length-1]>=p[0];line.setAttribute('stroke',up?'#2EE66B':'#F0524D');area.setAttribute('fill',up?'rgba(46,230,107,0.08)':'rgba(240,82,77,0.08)');var end=new Date();var start=new Date(end.getTime()-(p.length-1)*24*60*60*1000);var ch=Math.round(((p[p.length-1]-p[0])/p[0])*10000)/100;var chT=' · '+(n===7?'7 day change ':'30 day change ')+(ch>0?'up '+ch+'%':ch<0?'down '+Math.abs(ch)+'%':'0%');cap.textContent='From '+fmtP(p[0])+' on '+fmtD(start)+' to '+fmtP(p[p.length-1])+' on '+fmtD(end)+chT;}pills.forEach(function(b){b.addEventListener('click',function(){pills.forEach(function(x){x.classList.remove('active');x.removeAttribute('aria-pressed');});b.classList.add('active');b.setAttribute('aria-pressed','true');render(Number(b.getAttribute('data-range')));});});})();</script>`;
+}
+
+// Small sparkline from a closes series, same direction colours as the
+// big chart. No axes, no labels: it only shows the shape of the move.
+function sparkline(closes) {
+  const pts = (closes || []).filter((n) => Number.isFinite(Number(n))).map(Number);
+  if (pts.length < 2) return "";
+  const W = 220, H = 48, P = 2;
+  const min = Math.min(...pts), max = Math.max(...pts);
+  const span = max - min || 1;
+  const line = pts
+    .map((v, i) => {
+      const x = P + (i * (W - 2 * P)) / (pts.length - 1);
+      const y = P + (1 - (v - min) / span) * (H - 2 * P);
+      return `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`;
+    })
+    .join(" ");
+  const stroke = pts[pts.length - 1] >= pts[0] ? "#2EE66B" : "#F0524D";
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Price shape, last 30 days"><polyline points="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+
+// Market cards for the watched tokens: name, price, the real 24 hour
+// change from the deepest pool, and the bear strength. A figure that
+// could not be sourced reads unknown, never a guess.
+function marketCards(entries) {
+  const list = (entries || []).filter((e) => e?.figures || e?.bearStrength).slice(0, 3);
+  if (!list.length) return "";
+  const cards = list
+    .map((e) => {
+      const f = e.figures || {};
+      const sym = shownSymbol(e.name, e.symbol);
+      const initial = String(e.symbol || e.name || "?").charAt(0).toUpperCase();
+      const chg = f.priceChange24hPct;
+      const chgHtml =
+        chg == null || Number.isNaN(Number(chg))
+          ? `<p class="mkt-change muted">24h change unknown</p>`
+          : `<p class="mkt-change ${Number(chg) >= 0 ? "up" : "down"}">${Number(chg) >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(Number(chg) * 10) / 10)}%</p>`;
+      const bs = e.bearStrength?.score ?? (e.history?.length ? e.history[e.history.length - 1].bearStrength : null);
+      return `<a class="mkt" href="/investigate?mint=${esc(e.mint)}"><div class="mkt-top"><span class="mkt-coin">${esc(initial)}</span><p class="mkt-name">${esc(e.name ?? e.symbol ?? e.mint)}${sym ? ` (${esc(sym)})` : ""}</p></div><p class="mkt-price">${esc(fmtPrice(f.priceUsd))}</p>${chgHtml}<p class="mkt-bear">Bear strength ${bs != null ? `${esc(String(bs))} / 100` : "unknown"}</p></a>`;
+    })
+    .join("");
+  return `<h2 class="section">Watched tokens</h2><p class="section-sub">Live figures from the latest verdicts.</p><div class="market-row">${cards}</div>`;
 }
 
 // The symbol as shown next to a name: uppercased, and dropped entirely
@@ -98,104 +143,132 @@ const fmtTime = (iso) => {
 export const CSS = `
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:#FAF8F3;background-image:radial-gradient(900px 300px at 50% -90px,rgba(180,35,24,.10),rgba(180,35,24,0) 70%),linear-gradient(180deg,#F5EDDD,#FAF8F3 260px);color:#1B1E23;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:1.6}
-a{color:#B42318}
-.wrap{max-width:680px;margin:0 auto;padding:0 20px 72px}
+body{margin:0;background:#070D08;background-image:radial-gradient(900px 420px at 85% -120px,rgba(46,230,107,.16),rgba(46,230,107,0) 70%),radial-gradient(700px 320px at 8% -80px,rgba(46,230,107,.08),rgba(46,230,107,0) 70%),linear-gradient(180deg,#0A120B,#070D08 320px);color:#F2F6F2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:17px;line-height:1.6}
+a{color:#2EE66B}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px 72px}
 .mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
 .break{overflow-wrap:anywhere;word-break:break-word}
-.kicker{margin:28px 0 6px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#5C6470}
-.wordmark{font-family:Georgia,'Times New Roman',serif;font-size:44px;line-height:1.05;font-weight:700;margin:0 0 8px}
-.wordmark .dot{color:#B42318}
-.hero{font-family:Georgia,'Times New Roman',serif;font-size:29px;line-height:1.25;font-weight:700;margin:18px 0 12px}
-.lede{font-size:18px;color:#3A4149;margin:0 0 24px}
-.card{background:#fff;border:1px solid #E4DED2;border-radius:14px;padding:20px;margin:0 0 20px}
-.card h2{font-family:Georgia,'Times New Roman',serif;font-size:22px;margin:0 0 10px}
+.kicker{margin:28px 0 6px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#2EE66B}
+.wordmark{font-size:44px;line-height:1.05;font-weight:800;margin:0 0 8px;letter-spacing:-.02em}
+.wordmark .dot{color:#2EE66B}
+.hero{font-size:28px;line-height:1.25;font-weight:800;margin:18px 0 12px;letter-spacing:-.01em}
+.lede{font-size:18px;color:#B9C8BB;margin:0 0 24px}
+.card{background:#101A11;border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:20px;margin:0 0 20px}
+.card h2{font-size:22px;margin:0 0 10px}
 .card p{margin:0 0 12px}
 .card p:last-child{margin-bottom:0}
-label{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
-input[type=text],input[type=number]{width:100%;padding:14px;font-size:16px;border:1px solid #C9C2B4;border-radius:10px;background:#fff;color:#1B1E23}
-input[type=text]:focus,input[type=number]:focus{outline:2px solid #B42318;outline-offset:1px;border-color:#B42318}
-button,.btn{display:block;width:100%;padding:14px 18px;font-size:17px;font-weight:700;text-align:center;color:#fff;background:#1B1E23;border:0;border-radius:10px;cursor:pointer;text-decoration:none}
+.card h2.section{margin-top:0}
+label{display:block;font-size:14px;font-weight:600;margin:0 0 6px;color:#D8E2D9}
+input[type=text],input[type=number]{width:100%;padding:14px;font-size:16px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:#0C130D;color:#F2F6F2}
+input[type=text]:focus,input[type=number]:focus{outline:2px solid #2EE66B;outline-offset:1px;border-color:#2EE66B}
+button,.btn{display:block;width:100%;padding:14px 18px;font-size:17px;font-weight:700;text-align:center;color:#052012;background:#2EE66B;border:0;border-radius:12px;cursor:pointer;text-decoration:none}
 button:disabled{opacity:.6;cursor:wait}
-button:hover:not(:disabled),.btn:hover{background:#B42318}
-.btn-red{background:#B42318}
-.btn-red:hover{background:#8F1B12}
-.status{margin:12px 0 0;font-size:15px;color:#5C6470}
+button:hover:not(:disabled),.btn:hover{background:#3DF07D}
+.btn-red{background:#F0524D;color:#fff}
+.btn-red:hover{background:#D94440}
+.status{margin:12px 0 0;font-size:15px;color:#9AAB9C}
 .try{margin:14px 0 0;font-size:15px;text-align:center}
-h2.section{font-family:Georgia,'Times New Roman',serif;font-size:24px;margin:36px 0 6px}
-.section-sub{color:#5C6470;margin:0 0 18px}
+h2.section{font-size:24px;margin:36px 0 6px}
+.section-sub{color:#9AAB9C;margin:0 0 18px}
 .steps{list-style:none;margin:0;padding:0}
-.steps li{display:flex;gap:16px;padding:16px 0;border-top:1px solid #E4DED2}
-.steps li:last-child{border-bottom:1px solid #E4DED2}
-.steps .n{font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:1;color:#B42318;min-width:34px}
+.steps li{display:flex;gap:16px;padding:16px 0;border-top:1px solid rgba(255,255,255,.09)}
+.steps li:last-child{border-bottom:1px solid rgba(255,255,255,.09)}
+.steps .n{font-size:30px;line-height:1;color:#2EE66B;min-width:34px;font-weight:800}
 .steps h3{margin:0 0 2px;font-size:17px}
-.steps p{margin:0;color:#3A4149;font-size:16px}
+.steps p{margin:0;color:#B9C8BB;font-size:16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
-.chip{font-size:14px;padding:6px 12px;border:1px solid #E4DED2;border-radius:999px;background:#fff;color:#3A4149}
+.chip{font-size:14px;padding:6px 12px;border:1px solid rgba(255,255,255,.10);border-radius:999px;background:rgba(255,255,255,.04);color:#C9D6CB}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 20px}
-.fig{background:#fff;border:1px solid #E4DED2;border-radius:12px;padding:14px 16px}
+.fig{background:#101A11;border:1px solid rgba(255,255,255,.09);border-radius:16px;padding:14px 16px}
 .fig.wide{grid-column:1/-1}
-.fig .lbl{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5C6470;margin:0 0 2px}
+.fig .lbl{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9AAB9C;margin:0 0 2px}
 .fig .val{font-size:20px;font-weight:700;line-height:1.3}
 .fig.wide .val{font-size:22px}
-.risk{border:1px solid #E4DED2;border-left:4px solid #B42318;border-radius:12px;background:#fff;padding:16px 18px;margin:0 0 12px}
+.risk{border:1px solid rgba(255,255,255,.09);border-left:4px solid #F0524D;border-radius:16px;background:#141A14;padding:16px 18px;margin:0 0 12px}
 .risk h3{margin:0 0 6px;font-size:17px}
-.risk ul{margin:0;padding-left:18px;color:#3A4149}
-.risk .flip{font-size:14px;color:#5C6470;margin:8px 0 0}
-.scorecard{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 20px;margin:0 0 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
-.scorecard .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5C6470;margin:0 0 2px}
-.scorecard .num{font-family:Georgia,'Times New Roman',serif;font-size:32px;font-weight:700;margin:0}
+.risk ul{margin:0;padding-left:18px;color:#B9C8BB}
+.risk .flip{font-size:14px;color:#9AAB9C;margin:8px 0 0}
+.scorecard{border:1px solid rgba(255,255,255,.09);border-radius:16px;background:#101A11;padding:16px 20px;margin:0 0 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.scorecard .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#9AAB9C;margin:0 0 2px}
+.scorecard .num{font-size:32px;font-weight:800;margin:0}
 .scorecard .word{font-weight:700;margin:0}
-.scorecard.low .num,.scorecard.low .word{color:#B42318}
+.scorecard.low .num,.scorecard.low .word{color:#F0524D}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 20px}
-.metric{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 18px}
-.metric .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5C6470;margin:0 0 2px}
-.metric .num{font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:700;margin:0}
+.metric{border:1px solid rgba(255,255,255,.09);border-radius:16px;background:#101A11;padding:16px 18px}
+.metric .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#9AAB9C;margin:0 0 2px}
+.metric .num{font-size:30px;font-weight:800;margin:0}
 .metric .word{font-weight:700;margin:6px 0 0}
 .metric .small{margin:8px 0 0}
-.simtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5C6470;border:1px solid #5C6470;border-radius:999px;padding:2px 8px;margin-left:8px}
-@media (max-width:560px){.metrics{grid-template-columns:1fr}}
-.chart{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 20px;margin:0 0 20px}
-.chart h3{font-family:Georgia,'Times New Roman',serif;font-size:19px;margin:0 0 8px}
+.metric.calm .num{color:#2EE66B}
+.metric.hot .num{color:#F0524D}
+.simtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9AAB9C;border:1px solid #9AAB9C;border-radius:999px;padding:2px 8px;margin-left:8px}
+@media (max-width:560px){.metrics{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+.chart{border:1px solid rgba(255,255,255,.09);border-radius:20px;background:#101A11;padding:16px 20px;margin:0 0 20px}
+.chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 8px}
+.chart h3{font-size:19px;margin:0}
 .chart svg{width:100%;height:auto;display:block}
-.chart .cap{font-size:14px;color:#5C6470;margin:8px 0 0}
-.yourtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#B42318;border:1px solid #B42318;border-radius:999px;padding:2px 8px;margin-left:8px}
-.okcard{border:1px solid #B7E4C7;border-left:4px solid #067647;border-radius:12px;background:#ECFDF3;padding:16px 18px;margin:0 0 20px}
-.warncard{border:1px solid #FEDF89;border-left:4px solid #B54708;border-radius:12px;background:#FFFAEB;padding:16px 18px;margin:0 0 20px}
+.chart .cap{font-size:14px;color:#9AAB9C;margin:8px 0 0}
+.range-pills{display:flex;gap:6px}
+.range-pills button{width:auto;display:inline-block;padding:6px 14px;font-size:14px;font-weight:700;background:transparent;color:#9AAB9C;border:1px solid rgba(255,255,255,.14);border-radius:999px;cursor:pointer}
+.range-pills button.active{background:#2EE66B;color:#052012;border-color:#2EE66B}
+.yourtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#2EE66B;border:1px solid #2EE66B;border-radius:999px;padding:2px 8px;margin-left:8px}
+.okcard{border:1px solid rgba(46,230,107,.30);border-left:4px solid #2EE66B;border-radius:16px;background:rgba(46,230,107,.07);padding:16px 18px;margin:0 0 20px}
+.warncard{border:1px solid rgba(245,181,68,.32);border-left:4px solid #F5B544;border-radius:16px;background:rgba(245,181,68,.07);padding:16px 18px;margin:0 0 20px}
 .warncard h3,.okcard h3{margin:0 0 6px;font-size:17px}
-.callout{border:1px solid #E4DED2;border-radius:12px;background:#fff;padding:16px 18px;margin:0 0 20px}
-.callout h3{font-family:Georgia,'Times New Roman',serif;margin:0 0 8px;font-size:19px}
+.callout{border:1px solid rgba(255,255,255,.09);border-radius:16px;background:#101A11;padding:16px 18px;margin:0 0 20px}
+.callout h3{margin:0 0 8px;font-size:19px}
 .callout ul{margin:0;padding-left:18px}
-.exit{border:1px solid #E4DED2;border-radius:12px;background:#fff;padding:14px 16px;margin:0 0 12px}
+.exit{border:1px solid rgba(255,255,255,.09);border-radius:16px;background:#101A11;padding:14px 16px;margin:0 0 12px}
 .exit .row{display:flex;justify-content:space-between;gap:12px}
 .exit .amt{font-weight:700}
-.exit .sub{font-size:14px;color:#5C6470}
-ol.sources{margin:0;padding-left:22px;font-size:14px;color:#3A4149}
+.exit .sub{font-size:14px;color:#9AAB9C}
+ol.sources{margin:0;padding-left:22px;font-size:14px;color:#B9C8BB}
 ol.sources li{margin:0 0 6px}
 ul.plain{margin:0;padding-left:18px}
 ul.plain li{margin:0 0 4px}
 .back{font-size:15px}
-footer{border-top:1px solid #E4DED2;margin-top:40px;padding-top:16px;font-size:13px;color:#5C6470}
-.muted{color:#5C6470}
+footer{border-top:1px solid rgba(255,255,255,.09);margin-top:40px;padding-top:16px;font-size:13px;color:#9AAB9C}
+.muted{color:#9AAB9C}
 .small{font-size:14px}
-.site-header{background:rgba(250,248,243,.94);border-bottom:1px solid #E4DED2}
-.site-header-inner{max-width:680px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:700;color:#1B1E23;text-decoration:none}
-.brand .dot{color:#B42318}
+.site-header{background:rgba(7,13,8,.92);border-bottom:1px solid rgba(255,255,255,.09);position:sticky;top:0;z-index:10;backdrop-filter:blur(8px)}
+.site-header-inner{max-width:1080px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-size:24px;font-weight:800;color:#F2F6F2;text-decoration:none;letter-spacing:-.02em}
+.brand .dot{color:#2EE66B}
 .site-nav{display:flex;align-items:center;gap:18px;font-size:15px}
-.site-nav a{color:#3A4149;text-decoration:none}
-.site-nav a:hover{color:#B42318}
-.site-nav .nav-cta{color:#fff;background:#B42318;padding:8px 14px;border-radius:999px;font-weight:700}
-.site-nav .nav-cta:hover{background:#8F1B12;color:#fff}
-.site-footer{background:#1B1E23;color:#C9C2B4}
-.site-footer-inner{max-width:680px;margin:0 auto;padding:32px 20px 40px}
-.site-footer .brand{color:#FAF8F3}
+.site-nav a{color:#B9C8BB;text-decoration:none}
+.site-nav a:hover{color:#2EE66B}
+.site-nav .nav-cta{color:#052012;background:#2EE66B;padding:8px 14px;border-radius:999px;font-weight:700}
+.site-nav .nav-cta:hover{background:#3DF07D;color:#052012}
+.site-footer{background:#0A0F0A;color:#9AAB9C}
+.site-footer-inner{max-width:1080px;margin:0 auto;padding:32px 20px 40px}
+.site-footer .brand{color:#F2F6F2}
 .site-footer p{margin:8px 0;font-size:14px;line-height:1.6}
-.site-footer a{color:#FAF8F3}
+.site-footer a{color:#F2F6F2}
 .site-footer nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:14px 0;font-size:14px}
 .site-footer nav a{text-decoration:none}
 .site-footer nav a:hover{color:#fff;text-decoration:underline}
-.site-footer .fine{color:#8A8578;font-size:13px}
+.site-footer .fine{color:#6E7F70;font-size:13px}
+.market-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 0 20px}
+.mkt{display:block;background:#101A11;border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:18px 20px;text-decoration:none;color:#F2F6F2}
+.mkt:hover{border-color:rgba(46,230,107,.45)}
+.mkt-top{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.mkt-coin{width:40px;height:40px;border-radius:50%;background:rgba(46,230,107,.14);color:#2EE66B;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex:none}
+.mkt-name{font-size:15px;font-weight:700;margin:0}
+.mkt-price{font-size:26px;font-weight:800;margin:0 0 2px}
+.mkt-change{font-size:14px;font-weight:700;margin:0 0 8px}
+.mkt-change.up{color:#2EE66B}
+.mkt-change.down{color:#F0524D}
+.mkt-bear{font-size:14px;color:#9AAB9C;margin:0}
+.spark{width:100%;height:48px;display:block;margin:12px 0 4px}
+.asset{border:1px solid rgba(255,255,255,.09);border-radius:20px;background:#101A11;padding:18px 20px;margin:0 0 12px}
+.asset-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.asset h3{margin:0;font-size:18px}
+.asset-name{font-size:17px;font-weight:700}
+.asset-worth{font-weight:700;white-space:nowrap}
+.asset-bear{font-size:14px;color:#9AAB9C;margin:6px 0 0}
+.asset-bear.hot{color:#F0524D;font-weight:700}
+.asset-worth.hot{color:#F0524D}
+.asset .sub{font-size:14px;color:#9AAB9C}
 `;
 
 function layout({ title, body }) {
@@ -288,6 +361,7 @@ export function landingPage({ latest, entries, lastRun } = {}) {
 <h1 class="wordmark">Dissent<span class="dot">.</span></h1>
 <p class="hero">CoinGecko tells you the price. Dissent tells you whether you can leave.</p>
 <p class="lede">Paste a wallet or a single token. Dissent builds the strongest sourced bear case against each position and ranks the most dangerous at the top. Every number has a source. Every bear case comes with the three facts that would kill it. Then it watches those facts.</p>
+${marketCards(entries)}
 <div class="card"><h2>Check a whole wallet</h2><p>Paste a Solana wallet address. Dissent reads its token holdings, investigates the biggest ones, and ranks them by bear strength, strongest bear case first. Read only. No wallet connection required. Nothing signs.</p>
 <form method="get" action="/portfolio">
 <label for="address">Solana wallet address</label>
@@ -406,16 +480,22 @@ function metricsSection(v, bs) {
   const eh = v.exitScore;
   const dc = dcOf(v);
   if (!bs && !eh && !dc) return "";
-  const card = (title, metric, note) => {
+  const card = (title, metric, note, cls) => {
     if (!metric) return "";
-    return `<div class="metric"><p class="lbl">${esc(title)}</p><p class="num">${esc(String(metric.score))} / 100</p><p class="word">${esc(metric.label)}</p><p class="small muted">${esc(note)}</p></div>`;
+    return `<div class="metric${cls ? ` ${cls}` : ""}"><p class="lbl">${esc(title)}</p><p class="num">${esc(String(metric.score))} / 100</p><p class="word">${esc(metric.label)}</p><p class="small muted">${esc(note)}</p></div>`;
   };
   const ehNote = eh ? `Exit health ${eh.score} out of 100: ${scorePartsText(eh.parts)}.` : "";
   const bsNote = bs ? `Bear strength ${bs.score} out of 100: ${scorePartsText(bs.parts)}.` : "";
   const dcNote = dc
     ? `Data confidence ${dc.score} out of 100: ${dc.parts?.length ? scorePartsText(dc.parts) : "no evidence sources present"}.${dc.missing?.length ? ` Missing: ${dc.missing.join(", ")}.` : ""}`
     : "";
-  return `<div class="metrics">${card("Exit health", eh, ehNote)}${card("Bear strength", bs, bsNote)}${card("Data confidence", dc, dcNote)}</div>`;
+  // The number takes the colour of what it means: green when the exit
+  // is easy or the evidence is solid, red when the case against
+  // holding is strong or the evidence is thin.
+  const ehCls = eh ? (eh.score >= 80 ? "calm" : eh.score < 40 ? "hot" : "") : "";
+  const bsCls = bs ? (bs.score >= 40 ? "hot" : bs.score < 20 ? "calm" : "") : "";
+  const dcCls = dc ? (dc.score >= 80 ? "calm" : dc.score < 40 ? "hot" : "") : "";
+  return `<div class="metrics">${card("Exit health", eh, ehNote, ehCls)}${card("Bear strength", bs, bsNote, bsCls)}${card("Data confidence", dc, dcNote, dcCls)}</div>`;
 }
 
 function figureGrid(f) {
@@ -559,7 +639,7 @@ function watchSection(watch) {
   const first = history[0];
   const last = history.length ? history[history.length - 1] : null;
   const alerts = watch.alerts || [];
-  let html = `<h2 class="section">Dissent is watching this token</h2><p class="section-sub">The verdict's facts became monitoring rules. The watch investigates this token again on a schedule and records an alert when a trigger fires.</p>`;
+  let html = `<div class="card"><h2 class="section">Dissent is watching this token</h2><p class="section-sub">The verdict's facts became monitoring rules. The watch investigates this token again on a schedule and records an alert when a trigger fires.</p>`;
   if (first?.bearStrength != null && last?.bearStrength != null && history.length > 1) {
     html += `<p>Bear strength was ${esc(String(first.bearStrength))} at the verdict, ${esc(String(last.bearStrength))} now.</p>`;
     const move = bearMoveText(first, last);
@@ -591,7 +671,7 @@ function watchSection(watch) {
   } else if (last?.at) {
     html += `<p class="small muted">No alerts since the verdict. Last check ${esc(fmtTime(last.at))}.</p>`;
   }
-  return html;
+  return `${html}</div>`;
 }
 
 function securitySection(s) {
@@ -707,13 +787,15 @@ export function portfolioPage(address, result) {
   const wbs = worst ? bsOf(worst.verdict) : null;
   body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length} by value.${worst && wbs ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: bear strength ${wbs.score} / 100, ${esc(wbs.label.toLowerCase())}.` : ""}</p>`;
   // One ranked list, not two: the top three successful rows expand into
-  // full memos and the rest stay compact, so nothing is repeated.
+  // full memos and the rest stay compact, so nothing is repeated. Every
+  // holding is an asset card with its own sparkline from the 30 day
+  // closes, most dangerous first.
   body += `<h2 class="section">All investigated, ranked by bear strength</h2>`;
   let expanded = 0;
   for (const h of investigated) {
     const v = h.verdict;
     if (!v?.ok) {
-      body += `<div class="exit"><div class="row"><span class="amt">${esc(short(h.mint))}</span><span class="amt">worth ${usd(h.valueUsd)}</span></div><p class="sub">Could not investigate: ${esc(v?.error ?? "unknown")}</p></div>`;
+      body += `<div class="asset"><div class="asset-top"><span class="asset-name">${esc(short(h.mint))}</span><span class="asset-worth">worth ${usd(h.valueUsd)}</span></div><p class="sub">Could not investigate: ${esc(v?.error ?? "unknown")}</p></div>`;
       continue;
     }
     if (expanded < 3) {
@@ -725,13 +807,15 @@ export function portfolioPage(address, result) {
       const facts = (v.facts || []).length
         ? `<p><strong>The three facts that would prove you wrong</strong></p><ul>${v.facts.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
         : "";
-      body += `<div class="risk"><h3>${esc(f.name ?? short(h.mint))}${sym ? ` (${esc(sym)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Bear strength ${bs ? `${bs.score} / 100, ${esc(bs.label)}` : "unknown"}</p><p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+      const hot = bs && bs.score >= 40 ? " hot" : "";
+      body += `<div class="asset"><div class="asset-top"><h3>${esc(f.name ?? short(h.mint))}${sym ? ` (${esc(sym)})` : ""}</h3><span class="asset-worth">Worth ${usd(h.valueUsd)}</span></div><p class="asset-bear${hot}">Bear strength ${bs ? `${bs.score} / 100, ${esc(bs.label)}` : "unknown"}</p>${sparkline(f.history30d)}<p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
       continue;
     }
     const cleanLine = v.bestCase?.[0] ?? "Current data does not support a strong bear case";
     const bs = bsOf(v);
     const sym = shownSymbol(v.figures?.name, v.figures?.symbol);
-    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${sym ? ` (${esc(sym)})` : ""}</span><span class="amt">Bear strength ${bs ? `${bs.score} / 100` : "unknown"}</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${bs ? esc(bs.label) : ""}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+    const hot = bs && bs.score >= 40 ? " hot" : "";
+    body += `<div class="asset"><div class="asset-top"><span class="asset-name">${esc(v.figures?.name ?? short(h.mint))}${sym ? ` (${esc(sym)})` : ""}</span><span class="asset-worth${hot}">Bear strength ${bs ? `${bs.score} / 100` : "unknown"}</span></div>${sparkline(v.figures?.history30d)}<p class="sub">Worth ${usd(h.valueUsd)} · ${bs ? esc(bs.label) : ""}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
   }
   if (rest.length) {
     body += `<h2 class="section">Also held, not investigated</h2><p class="small muted">Only the top ${investigated.length} by value are investigated. Investigate any of these from its link.</p><ul class="plain">${rest.map((h) => `<li><a href="/investigate?mint=${esc(h.mint)}"><span class="mono">${esc(short(h.mint))}</span></a> · worth ${usd(h.valueUsd)}</li>`).join("")}</ul>`;

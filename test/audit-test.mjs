@@ -60,13 +60,13 @@ check("TRUMP heading shows (TRUMP)", trumpPage.includes("OFFICIAL TRUMP") && tru
 check("no risk fired wording is gone", !bonkPage.includes("No risk fired") && bonkPage.includes("Nothing crossed a risk line"));
 
 // 3. Chart: green on a rise, red on a fall, dated caption.
-check("rising chart is green", bonkPage.includes('stroke="#1E7A34"'));
+check("rising chart is green", bonkPage.includes('stroke="#2EE66B"'));
 check("chart caption has dates", /From \$0\.00000218 on \d+ [A-Za-z]+ to \$0\.00000224 on \d+ [A-Za-z]+/.test(bonkPage));
 const fallingPage = verdictPage(
   baseVerdict({ figures: { ...baseVerdict().figures, history30d: Array.from({ length: 30 }, (_, i) => 0.00000276 - i * 0.000000002), change30dPct: -32.11 } }),
   {}
 );
-check("falling chart is red", fallingPage.includes('stroke="#B42318"'));
+check("falling chart is red", fallingPage.includes('stroke="#F0524D"'));
 
 // 4. Price rounding and holders separators.
 check("price is rounded", bonkPage.includes("$0.00000217") && !bonkPage.includes("0.000002170533691"));
