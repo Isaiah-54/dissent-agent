@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { buildActionGet, buildDeriskTx } from "../solana/blink.js";
 import { createClient } from "../coingecko/client.js";
 import { investigate } from "../agent/dissent.js";
+import { proseCaseAgainst } from "../agent/prose.js";
 import { resolveInput, looksLikeMint } from "../agent/resolve.js";
 import { investigatePortfolio } from "../agent/portfolio.js";
 import { publishVerdict } from "../agent/publish.js";
@@ -64,6 +65,19 @@ function send(res, code, body, type = "application/json") {
 
 function sendHtml(res, code, html) {
   send(res, code, html, "text/html; charset=utf-8");
+}
+
+// Model voice: when a Gemini key is set, the memo paragraph is rewritten
+// by the model from the structured numbers. Any failure keeps the
+// structured caseAgainst, so the verdict always ships.
+async function withProse(verdict) {
+  if (!process.env.GEMINI_API_KEY) return;
+  try {
+    const prose = await proseCaseAgainst(verdict);
+    if (prose?.text) verdict.caseAgainst = prose.text;
+  } catch {
+    // Structured verdict ships; a model failure is silent.
+  }
 }
 
 export async function handleRequest(req, res) {
@@ -123,6 +137,7 @@ export async function handleRequest(req, res) {
         verdict.resolvedName = resolved.resolvedName;
         if (resolved.citations?.length) verdict.calls = [...resolved.citations, ...verdict.calls];
       }
+      await withProse(verdict);
       const pub = publishVerdict(verdict);
       const blink = buildActionGet({
         mint,
@@ -143,6 +158,12 @@ export async function handleRequest(req, res) {
         result = await investigatePortfolio(await getClient(), address);
       } catch (e) {
         return sendHtml(res, 500, errorPage(500, "Portfolio check failed", `Dissent could not read this wallet: ${String(e?.message ?? e).slice(0, 200)}`));
+      }
+      // Model voice for the top 3 memos only, in parallel, so the extra
+      // calls cost one model round trip, not three.
+      if (process.env.GEMINI_API_KEY) {
+        const top3 = result.investigated.filter((h) => h.verdict?.ok).slice(0, 3);
+        await Promise.all(top3.map((h) => withProse(h.verdict)));
       }
       return sendHtml(res, 200, portfolioPage(address, result));
     }

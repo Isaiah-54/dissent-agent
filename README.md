@@ -11,7 +11,7 @@ Track: **AI Agents** — Long Tail, CoinGecko API x Superteam, 1–15 Dec 2026.
 ## The loop
 
 1. **Investigate** — price history, liquidity and exit depth, holder concentration, volume, drawdown and volatility. All live CoinGecko data.
-2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and the bear strength score with its breakdown. No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk.
+2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and the bear strength score with its breakdown. No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk. The memo paragraph is written by Gemini (free tier) from the structured numbers when `GEMINI_API_KEY` is set; without a key, or if the model fails, the structured text ships instead.
 3. **Watch** — the agent sets its own triggers from the verdict (top holder sells, liquidity drops, volume dries up) and keeps watching.
 4. **Act** — a trigger fires: alert + a Blink that derisks in one click. Armed mode: the agent derisks itself, within your policy.
 5. **Publish** — the verdict goes up as a shareable note, so the dissent is on the record.
