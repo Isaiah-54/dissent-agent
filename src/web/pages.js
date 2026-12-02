@@ -259,6 +259,25 @@ export function howItWorksPage() {
   return layout({ title: "How it works · Dissent", body });
 }
 
+// Bear strength for a verdict: the inverted exit score, so the number
+// points the same way as the name. Old saved verdicts carry only the
+// exit score; derive bear strength from it the same way.
+function bsOf(v) {
+  if (!v) return null;
+  if (v.bearStrength) return v.bearStrength;
+  if (!v.exitScore) return null;
+  return { score: 100 - v.exitScore.score, label: v.exitScore.label, parts: v.exitScore.parts ?? [] };
+}
+
+// The score breakdown as plain text: the deductions that built the
+// number, or "no deductions" on a clean pass.
+function scorePartsText(parts) {
+  if (!parts?.length) return "no deductions";
+  return parts
+    .map((p) => (p.points == null ? p.label.toLowerCase() : `${p.label.toLowerCase()} ${p.points}`))
+    .join(", ");
+}
+
 function figureGrid(f) {
   const cells = [];
   cells.push(
@@ -274,6 +293,8 @@ function figureGrid(f) {
   add("liquidityUsd", "Liquidity", usd(f.liquidityUsd));
   add("volume24hUsd", "24h volume", usd(f.volume24hUsd));
   add("change30dPct", "30 day change", changeWord(f.change30dPct));
+  add("drawdown30dPct", "30 day drawdown", f.drawdown30dPct != null ? `${f.drawdown30dPct}%` : null);
+  add("volatility30dPct", "Daily volatility, 30 days", f.volatility30dPct != null ? `${f.volatility30dPct}%` : null);
   add("top10SharePct", "Top 10 holders", f.top10SharePct != null ? `${f.top10SharePct}%` : null);
   add("turnover24h", "Volume / liquidity", f.turnover24h != null ? `${Math.round(f.turnover24h * 100) / 100}×` : null);
   return `<div class="grid">${cells.join("")}</div>`;
@@ -309,12 +330,13 @@ export function verdictPage(v, { shareUrl, blink } = {}) {
   const f = v.figures || {};
   const checkedAt = v.calls?.length ? v.calls[v.calls.length - 1].at : null;
   const checkedLabel = checkedAt ? fmtTime(checkedAt) : null;
+  const bs = bsOf(v);
   let body = `<p class="back"><a href="/">← Dissent</a></p>
 <p class="kicker">Dissent verdict</p>
 <h1 class="wordmark" style="font-size:34px">${esc(f.name ?? v.mint)}${f.symbol ? ` <span class="muted" style="font-size:22px">(${esc(f.symbol)})</span>` : ""}</h1>
 <p class="mono small muted break">Mint ${esc(v.mint)}</p>
 ${v.resolvedFrom ? `<p class="small muted">Resolved ${esc(v.resolvedFrom)} to this mint.</p>` : ""}
-${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${v.exitScore ? `<div class="scorecard${v.exitScore.score < 40 ? " low" : ""}"><div><p class="lbl">Bear strength</p><p class="num">${esc(String(v.exitScore.score))} / 100</p></div><p class="word">${esc(v.exitScore.label)}</p></div>` : ""}`;
+${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${bs ? `<div class="scorecard${bs.score > 60 ? " low" : ""}"><div><p class="lbl">Bear strength</p><p class="num">${esc(String(bs.score))} / 100</p></div><p class="word">${esc(bs.label)}</p></div><p class="small muted">Bear strength ${esc(String(bs.score))} out of 100: ${esc(scorePartsText(bs.parts))}.</p>` : ""}`;
   body += figureGrid(f);
   body += historyChart(f);
   body += exitSection(f);
@@ -401,20 +423,22 @@ export function portfolioPage(address, result) {
     body += `<div class="card"><h2>No significant holdings found</h2><p>This wallet holds no SPL tokens worth $1 or more. Dissent ranks only holdings it can price, so dust and unpriced tokens do not appear.</p></div>`;
     return layout({ title: "Portfolio verdict · Dissent", body });
   }
-  const worst = investigated.find((h) => h.verdict?.ok && h.verdict?.exitScore);
-  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length}.${worst ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: bear strength ${worst.verdict.exitScore.score} / 100, ${esc(worst.verdict.exitScore.label.toLowerCase())}.` : ""}</p>`;
+  const worst = investigated.find((h) => h.verdict?.ok && bsOf(h.verdict));
+  const wbs = worst ? bsOf(worst.verdict) : null;
+  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length}.${worst && wbs ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: bear strength ${wbs.score} / 100, ${esc(wbs.label.toLowerCase())}.` : ""}</p>`;
   const top3 = investigated.filter((h) => h.verdict?.ok).slice(0, 3);
   if (top3.length) {
     body += `<h2 class="section">Strongest bear cases</h2>`;
     for (const h of top3) {
       const v = h.verdict;
+      const bs = bsOf(v);
       const f = v.figures || {};
       const keyNums = memoKeyNumbers(f);
       const killLabel = v.risks?.length ? "What would kill this bear case" : "What would change this";
       const facts = (v.facts || []).length
         ? `<p><strong>${killLabel}</strong></p><ul>${v.facts.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
         : "";
-      body += `<div class="risk"><h3>${esc(f.name ?? short(h.mint))}${f.symbol ? ` (${esc(f.symbol)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Bear strength ${v.exitScore.score} / 100, ${esc(v.exitScore.label)}</p><p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+      body += `<div class="risk"><h3>${esc(f.name ?? short(h.mint))}${f.symbol ? ` (${esc(f.symbol)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Bear strength ${bs ? `${bs.score} / 100, ${esc(bs.label)}` : "unknown"}</p><p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
     }
   }
   body += `<h2 class="section">All investigated, ranked by bear strength</h2>`;
@@ -425,7 +449,8 @@ export function portfolioPage(address, result) {
       continue;
     }
     const cleanLine = v.bestCase?.[0] ?? "Current data does not support a strong bear case";
-    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</span><span class="amt">Bear strength ${v.exitScore.score} / 100</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${esc(v.exitScore.label)}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+    const bs = bsOf(v);
+    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</span><span class="amt">Bear strength ${bs ? `${bs.score} / 100` : "unknown"}</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${bs ? esc(bs.label) : ""}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
   }
   if (rest.length) {
     body += `<h2 class="section">Also held, not investigated</h2><ul class="plain">${rest.map((h) => `<li><span class="mono">${esc(short(h.mint))}</span> · worth ${usd(h.valueUsd)}</li>`).join("")}</ul>`;

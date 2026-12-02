@@ -8,7 +8,7 @@
 //   GET  /investigate?mint=                 run the investigation, show the verdict
 //        mint is a Solana mint address or a ticker (e.g. BONK); an optional
 //        size= USD amount adds a "your amount" exit quote.
-//   GET  /portfolio?address=                rank a wallet's holdings by exit score
+//   GET  /portfolio?address=                rank a wallet's holdings by bear strength
 //        address is a Solana wallet address (read-only, no connection).
 //   GET  /verdict/<file>                    a published verdict
 //   GET  /icon.png  |  /favicon.ico         the Dissent mark

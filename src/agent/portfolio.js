@@ -1,8 +1,8 @@
 // Portfolio Dissent: paste a Solana wallet address, read-only, and Dissent
-// investigates every significant holding, then ranks the portfolio by exit
-// score — the hardest to leave is the strongest bear case. No wallet
-// connection, no signing; the address is public and the reads are public
-// chain data (Solana RPC token accounts) plus CoinGecko prices.
+// investigates every significant holding, then ranks the portfolio by bear
+// strength — the strongest case against holding is the hardest to leave.
+// No wallet connection, no signing; the address is public and the reads
+// are public chain data (Solana RPC token accounts) plus CoinGecko prices.
 import { investigate } from "./dissent.js";
 import { tokenAccountsByOwner } from "../solana/rpc.js";
 
@@ -34,8 +34,8 @@ export async function fetchHoldings(client, address) {
     .sort((a, b) => b.valueUsd - a.valueUsd);
 }
 
-// Investigate the top holdings in parallel and rank them by exit score,
-// lowest first. A holding whose investigation failed sorts last, with the
+// Investigate the top holdings in parallel and rank them by bear strength,
+// strongest first. A holding whose investigation failed sorts last, with the
 // error kept on the record. Returns { address, holdings, investigated,
 // rest, totalValueUsd }.
 export async function investigatePortfolio(
@@ -60,9 +60,9 @@ export async function investigatePortfolio(
     })
   );
   investigated.sort((a, b) => {
-    const sa = a.verdict?.exitScore?.score ?? 101;
-    const sb = b.verdict?.exitScore?.score ?? 101;
-    return sa - sb;
+    const sa = a.verdict?.bearStrength?.score ?? -1;
+    const sb = b.verdict?.bearStrength?.score ?? -1;
+    return sb - sa;
   });
   return {
     address,

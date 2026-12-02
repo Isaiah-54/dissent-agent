@@ -24,9 +24,18 @@ export async function investigate(client, mint, opts = {}) {
     if (res?.call) calls.push(res.call);
   };
 
-  // Pillar 1+2: token facts + pools (price, liquidity, volume, supply).
-  const tok = await client.token(mint);
+  // Pillar 1+2+3: token facts, pools and holders. The three calls need
+  // only the mint, so they run in parallel instead of one after another:
+  // the wall time is the slowest call, not the sum. That is what keeps a
+  // single investigation inside the 10 second Vercel function limit.
+  const [tok, pools, holders] = await Promise.all([
+    client.token(mint),
+    client.tokenPools(mint),
+    client.topHolders(mint),
+  ]);
   note(tok);
+  note(pools);
+  note(holders);
   const t = attr(tok);
   if (!t) {
     // A 404 here means CoinGecko has no token at this address. A wallet
@@ -58,8 +67,7 @@ export async function investigate(client, mint, opts = {}) {
     decimals,
   };
 
-  const pools = await client.tokenPools(mint);
-  note(pools);
+  // Pools, from the parallel fetch above.
   const poolList = pools?.ok ? pools.data?.data ?? [] : [];
   const deepest = poolList
     .map((p) => p?.attributes)
@@ -95,8 +103,6 @@ export async function investigate(client, mint, opts = {}) {
 
   // Pillar 3: holders. Pro returns { data: { attributes: { holders: [...] } } };
   // the dev adapter returned a bare array. Accept both shapes.
-  const holders = await client.topHolders(mint);
-  note(holders);
   const rows = holders?.ok
     ? holders.data?.data?.attributes?.holders ??
       (Array.isArray(holders.data?.data) ? holders.data.data : null)
@@ -110,23 +116,32 @@ export async function investigate(client, mint, opts = {}) {
   }
 
   // Pillar 4: exit — what selling a size actually returns (Jupiter quote).
-  const sol = await client.call("/simple/price", { ids: "solana", vs_currencies: "usd" });
-  note(sol);
-  const solPrice = Number(sol?.data?.solana?.usd) || null;
+  // The SOL price is only fetched when a quote can actually run. The
+  // quotes for the exit sizes are independent, so they run in parallel
+  // instead of one after another: the wall time is the slowest quote.
   figures.exit = [];
+  // Standard exit sizes, plus the user's own amount when given (the
+  // "what does MY bag get if I sell now" check). Validated: $10 to $1M.
+  const sizes = [...SIZES];
+  const customSize = Number(opts.sizeUsd);
+  if (Number.isFinite(customSize) && customSize >= 10 && customSize <= 1000000) {
+    const s = Math.round(customSize);
+    if (!sizes.includes(s)) sizes.push(s);
+    sizes.sort((a, b) => a - b);
+    figures.yourSizeUsd = s;
+  }
+  let solPrice = null;
+  if (priceUsd && Number.isFinite(decimals)) {
+    const sol = await client.call("/simple/price", { ids: "solana", vs_currencies: "usd" });
+    note(sol);
+    solPrice = Number(sol?.data?.solana?.usd) || null;
+  }
   if (priceUsd && Number.isFinite(decimals) && solPrice) {
-    // Standard exit sizes, plus the user's own amount when given (the
-    // "what does MY bag get if I sell now" check). Validated: $10 to $1M.
-    const sizes = [...SIZES];
-    const customSize = Number(opts.sizeUsd);
-    if (Number.isFinite(customSize) && customSize >= 10 && customSize <= 1000000) {
-      const s = Math.round(customSize);
-      if (!sizes.includes(s)) sizes.push(s);
-      sizes.sort((a, b) => a - b);
-      figures.yourSizeUsd = s;
-    }
-    for (const size of sizes) {
-      const q = await sellQuote({ mint, decimals, usdSize: size, priceUsd });
+    const quoteResults = await Promise.all(
+      sizes.map((size) => sellQuote({ mint, decimals, usdSize: size, priceUsd }))
+    );
+    quoteResults.forEach((q, i) => {
+      const size = sizes[i];
       if (q?.call) calls.push(q.call);
       if (q?.ok) {
         const receivedUsd = q.outUsd * solPrice;
@@ -144,7 +159,7 @@ export async function investigate(client, mint, opts = {}) {
       } else {
         couldNotVerify.push(`exit quote for $${size} (${q?.error ?? "?"})`);
       }
-    }
+    });
   } else {
     couldNotVerify.push("exit quotes (price, decimals or SOL price missing)");
   }
@@ -155,13 +170,14 @@ export async function investigate(client, mint, opts = {}) {
     note(ohlcv);
     const candles = ohlcv?.ok ? ohlcv.data?.data?.attributes?.ohlcv_list ?? [] : [];
     if (candles.length >= 2) {
-      const first = candles[0][4];
-      const last = candles[candles.length - 1][4];
-      figures.change30dPct = Math.round(((last - first) / first) * 10000) / 100;
-      figures.candles30d = candles.length;
       // The close series, for the verdict page chart. Order only matters;
       // the chart spaces the points evenly across 30 days.
       figures.history30d = candles.map((c) => Number(c[4])).filter((n) => Number.isFinite(n));
+      const stats = historyStats(figures.history30d);
+      figures.change30dPct = stats.change30dPct;
+      figures.drawdown30dPct = stats.drawdown30dPct;
+      figures.volatility30dPct = stats.volatility30dPct;
+      figures.candles30d = candles.length;
     } else {
       couldNotVerify.push("30d price history");
     }
@@ -231,6 +247,7 @@ export async function investigate(client, mint, opts = {}) {
     couldNotVerify,
     calls,
     exitScore: exitScore(figures),
+    bearStrength: bearStrength(figures),
   };
 }
 
@@ -342,24 +359,75 @@ function factsFor(figures, risks) {
   return facts.slice(0, 3);
 }
 
+// Price history from a close series: the 30 day change, the largest
+// fall from a peak (drawdown), and the daily volatility (the standard
+// deviation of daily returns, in percent per day). Pure arithmetic on
+// the closes the OHLCV call already returned, no new call.
+export function historyStats(closes) {
+  if (!Array.isArray(closes) || closes.length < 2) return { change30dPct: null, drawdown30dPct: null, volatility30dPct: null };
+  const first = closes[0];
+  const last = closes[closes.length - 1];
+  let peak = first;
+  let maxDd = 0;
+  for (const c of closes) {
+    if (c > peak) peak = c;
+    const dd = ((peak - c) / peak) * 100;
+    if (dd > maxDd) maxDd = dd;
+  }
+  const rets = [];
+  for (let i = 1; i < closes.length; i++) rets.push((closes[i] - closes[i - 1]) / closes[i - 1]);
+  const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+  const variance = rets.reduce((a, r) => a + (r - mean) ** 2, 0) / rets.length;
+  return {
+    change30dPct: Math.round(((last - first) / first) * 10000) / 100,
+    drawdown30dPct: Math.round(maxDd * 100) / 100,
+    volatility30dPct: Math.round(Math.sqrt(variance) * 10000) / 100,
+  };
+}
+
 // Exit score: 0 to 100, how easily you can leave. 100 is a free exit;
 // 0 is no exit at all. The formula is Dissent's judgment, not a market
 // fact: the $10,000 exit shortfall costs up to 40 points, concentration
 // and thin liquidity cost the rest. Documented in ARCHITECTURE.md.
-// Presented to users as "Bear strength": the score is the strength of
-// the case against holding, measured by exit cost, concentration and
-// thin liquidity. Same formula, same number, the label is the memo voice.
+// The parts are the deductions that built the score, so the verdict page
+// can show the working instead of just the number.
 export function exitScore(figures) {
-  if (figures.noExitRoute) return { score: 0, label: "No way out" };
+  if (figures.noExitRoute) return { score: 0, label: "No way out", parts: [{ label: "No route to sell", points: null }] };
   let s = 100;
+  const parts = [];
   const e10 = (figures.exit || []).find((e) => e.sizeUsd === 10000);
-  if (e10) s -= Math.min(e10.shortfallPct * 4, 40);
-  if (figures.turnover24h > 10) s -= 15;
-  else if (figures.turnover24h > 5) s -= 8;
-  if (figures.top10SharePct > 50) s -= 15;
-  else if (figures.top10SharePct > 30) s -= 8;
-  if (figures.liquidityUsd < 10000) s -= 20;
-  else if (figures.liquidityUsd < 100000) s -= 10;
+  if (e10) {
+    const p = Math.min(e10.shortfallPct * 4, 40);
+    // Only deductions that move the rounded score are listed, so the
+    // parts add up to the number shown.
+    if (p >= 1) parts.push({ label: "Exit cost", points: Math.round(p * 10) / 10 });
+    s -= p;
+  }
+  if (figures.turnover24h > 10) {
+    parts.push({ label: "Volume above liquidity", points: 15 });
+    s -= 15;
+  } else if (figures.turnover24h > 5) {
+    parts.push({ label: "Volume above liquidity", points: 8 });
+    s -= 8;
+  }
+  if (figures.top10SharePct > 50) {
+    parts.push({ label: "Concentration", points: 15 });
+    s -= 15;
+  } else if (figures.top10SharePct > 30) {
+    parts.push({ label: "Concentration", points: 8 });
+    s -= 8;
+  }
+  // A missing liquidity figure is not thin liquidity: null must not
+  // move the score. It is already listed in couldNotVerify.
+  if (Number.isFinite(figures.liquidityUsd)) {
+    if (figures.liquidityUsd < 10000) {
+      parts.push({ label: "Thin liquidity", points: 20 });
+      s -= 20;
+    } else if (figures.liquidityUsd < 100000) {
+      parts.push({ label: "Thin liquidity", points: 10 });
+      s -= 10;
+    }
+  }
   s = Math.max(0, Math.min(100, Math.round(s)));
   const label =
     s >= 80
@@ -371,5 +439,17 @@ export function exitScore(figures) {
           : s >= 20
             ? "Hard to leave"
             : "Almost no way out";
-  return { score: s, label };
+  return { score: s, label, parts };
+}
+
+// Bear strength: the exit score inverted, so the number points the same
+// way as the name. 100 is the strongest case against holding (no way
+// out); 0 is no case at all (a free exit). Same formula, same parts, the
+// label is the exit the score describes. The exit score stays internal:
+// the pages show bear strength, and the portfolio ranks by it, strongest
+// first. An earlier version showed the exit score number under the
+// "Bear strength" name, which read backwards; this inversion fixes it.
+export function bearStrength(figures) {
+  const e = exitScore(figures);
+  return { score: 100 - e.score, label: e.label, parts: e.parts ?? [] };
 }

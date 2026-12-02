@@ -4,7 +4,7 @@
 // Run: node --test test/memo-test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bestCaseFor, caseAgainst, exitScore } from "../src/agent/dissent.js";
+import { bestCaseFor, caseAgainst, exitScore, bearStrength, historyStats, investigate } from "../src/agent/dissent.js";
 
 // BONK-like clean pass: no risk fires, but the numbers still argue.
 const bonkLike = {
@@ -81,4 +81,94 @@ test("caseAgainst falls back to the best case, then to the honest line", () => {
   const fromBest = caseAgainst(bonkLike, []);
   assert.ok(fromBest.includes("40.57%"), fromBest);
   assert.equal(caseAgainst(clean, []), "Current data does not support a strong bear case.");
+});
+
+test("exitScore lists the deductions that built it", () => {
+  const s = exitScore(bonkLike);
+  assert.deepEqual(
+    s.parts.map((p) => [p.label, p.points]),
+    [
+      ["Exit cost", 2],
+      ["Concentration", 8],
+    ]
+  );
+  const noRoute = exitScore({ noExitRoute: true });
+  assert.equal(noRoute.score, 0);
+  assert.deepEqual(noRoute.parts, [{ label: "No route to sell", points: null }]);
+});
+
+test("bearStrength is the exit score inverted, so the number reads the same way as the name", () => {
+  const b = bearStrength(bonkLike);
+  assert.equal(b.score, 10);
+  assert.equal(b.label, "Easy to leave");
+  assert.deepEqual(
+    b.parts.map((p) => [p.label, p.points]),
+    [
+      ["Exit cost", 2],
+      ["Concentration", 8],
+    ]
+  );
+  const worst = bearStrength({ noExitRoute: true });
+  assert.equal(worst.score, 100);
+  assert.equal(worst.label, "No way out");
+  const cleanBear = bearStrength(clean);
+  assert.equal(cleanBear.score, 0);
+  assert.deepEqual(cleanBear.parts, []);
+});
+
+test("historyStats computes change, drawdown and daily volatility from closes", () => {
+  const s1 = historyStats([100, 110, 99]);
+  assert.equal(s1.change30dPct, -1);
+  assert.equal(s1.drawdown30dPct, 10);
+  assert.equal(s1.volatility30dPct, 10);
+  const s2 = historyStats([100, 105, 110]);
+  assert.equal(s2.change30dPct, 10);
+  assert.equal(s2.drawdown30dPct, 0);
+  assert.equal(s2.volatility30dPct, 0.12);
+  assert.deepEqual(historyStats([100]), { change30dPct: null, drawdown30dPct: null, volatility30dPct: null });
+});
+
+test("investigate fetches token, pools and holders in parallel", async () => {
+  // All three independent calls are invoked before any of them resolves.
+  // Sequential code would invoke only the first before the first await.
+  const invoked = [];
+  const deferred = () => {
+    let res;
+    const p = new Promise((r) => (res = r));
+    return { p, res };
+  };
+  const tokD = deferred();
+  const poolD = deferred();
+  const holdD = deferred();
+  const callObj = { id: "x", endpoint: "x", url: "x", at: new Date().toISOString() };
+  const mock = {
+    token: () => {
+      invoked.push("token");
+      return tokD.p;
+    },
+    tokenPools: () => {
+      invoked.push("pools");
+      return poolD.p;
+    },
+    topHolders: () => {
+      invoked.push("holders");
+      return holdD.p;
+    },
+    call: async () => ({ ok: false, status: 404, data: null, call: callObj }),
+    poolOHLCV: async () => ({ ok: false, status: 404, data: null, call: callObj }),
+  };
+  const p = investigate(mock, "MockMint1111111111111111111111111111111111");
+  assert.deepEqual(invoked, ["token", "pools", "holders"]);
+  tokD.res({
+    ok: true,
+    status: 200,
+    data: { data: { attributes: { name: "Mock", symbol: "MOCK", price_usd: null, decimals: 6, total_supply: "1000000" } } },
+    call: callObj,
+  });
+  poolD.res({ ok: true, status: 200, data: { data: [] }, call: callObj });
+  holdD.res({ ok: true, status: 200, data: { data: { attributes: { holders: [] } } }, call: callObj });
+  const v = await p;
+  assert.equal(v.ok, true);
+  assert.equal(v.figures.name, "Mock");
+  assert.equal(v.bearStrength.score, 0);
 });

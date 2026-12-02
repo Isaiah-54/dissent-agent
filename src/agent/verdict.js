@@ -52,7 +52,13 @@ export function renderVerdict(v) {
   L.push(
     `Price $${f.priceUsd} · Market cap ${usd(f.marketCapUsd)} · Liquidity ${usd(f.liquidityUsd)} · 24h volume ${usd(f.volume24hUsd)} · 30d ${changeWord(f.change30dPct)}`
   );
-  if (v.exitScore) L.push(`Bear strength ${v.exitScore.score}/100: ${v.exitScore.label}`);
+  const bs = v.bearStrength ?? (v.exitScore ? { score: 100 - v.exitScore.score, label: v.exitScore.label, parts: v.exitScore.parts ?? [] } : null);
+  if (bs) {
+    const parts = bs.parts?.length
+      ? ` (${bs.parts.map((p) => (p.points == null ? p.label.toLowerCase() : `${p.label.toLowerCase()} ${p.points}`)).join(", ")})`
+      : " (no deductions)";
+    L.push(`Bear strength ${bs.score}/100: ${bs.label}${parts}`);
+  }
   if (Array.isArray(f.history30d) && f.history30d.length >= 2) {
     const h = f.history30d.map(Number).filter(Number.isFinite);
     if (h.length >= 2) {
