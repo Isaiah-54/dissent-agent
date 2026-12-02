@@ -26,8 +26,18 @@ if (store.backend !== "file") {
 }
 
 const call = { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() };
-// Scenario A: healthy-ish. Scenario B: liquidity down 60%, volume down 55%.
+// Scenario A: healthy-ish. Scenario B: liquidity down 92%, volume down
+// 55%, turnover 11.25, so the bear case strengthens to 15.
 const scenario = { liquidity: 100000, volume: 200000 };
+// Holder figures are present (top 10 own 10%, below every line), so
+// Data Confidence clears 40 and the degraded-data guard lets the run
+// record. A missing holder report would leave confidence at 30 and
+// the run would skip the mint.
+const holdersOk = {
+  ok: true,
+  data: { data: { attributes: { holders: Array.from({ length: 10 }, () => ({ percentage: 1 })) } } },
+  call,
+};
 const mockClient = {
   token: async () => ({
     ok: true,
@@ -65,7 +75,7 @@ const mockClient = {
     },
     call,
   }),
-  topHolders: async () => ({ ok: false, status: 404, call }),
+  topHolders: async () => holdersOk,
   call: async () => ({ data: { solana: { usd: 200 } }, call }),
   poolOHLCV: async () => ({
     ok: true,
@@ -109,7 +119,7 @@ try {
   check("scenario A bear strength is 0", entryA?.bearStrength?.score === 0);
 
   // 2. Numbers move (scenario B) and the watch run fires alerts.
-  scenario.liquidity = 40000;
+  scenario.liquidity = 8000;
   scenario.volume = 90000;
   const run = await runWatch(mockClient, store, { minIntervalMs: 0 });
   const ids = run.alerts.map((a) => a.id);
@@ -120,7 +130,7 @@ try {
   const entryB = await readWatchEntry(store, MINT);
   check("history grew to two snapshots", entryB?.history?.length === 2);
   check("alerts stored on the entry", (entryB?.alerts || []).length === 3);
-  check("bear strength is 10 now", entryB?.bearStrength?.score === 10);
+  check("bear strength is 15 now", entryB?.bearStrength?.score === 15);
 
   // 3. An immediate second run throttles instead of re-investigating.
   const again = await runWatch(mockClient, store);

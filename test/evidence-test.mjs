@@ -4,7 +4,7 @@
 // mock client with no price, so no Jupiter call ever happens; the
 // RugCheck parser test feeds a sample report with no network.
 // Run: node test/evidence-test.mjs
-import { investigate, exitScore } from "../src/agent/dissent.js";
+import { investigate, exitScore, bearStrength } from "../src/agent/dissent.js";
 import { parseRugcheckReport } from "../src/solana/rugcheck.js";
 import { landingPage, verdictPage } from "../src/web/pages.js";
 
@@ -42,15 +42,18 @@ const hostile = parseRugcheckReport({
 check("hostile report parses", hostile?.mintAuthoritySet === true && hostile?.freezeAuthoritySet === true && hostile?.risks?.[0]?.level === "danger");
 check("null report parses to null", parseRugcheckReport(null) === null);
 
-// 2. Security deductions in the score.
-const cleanScore = exitScore({ exit: [], security: clean });
-check("clean security moves nothing", !cleanScore.parts.some((p) => p.label.includes("authority") || p.label.includes("RugCheck")));
-const hostileScore = exitScore({ exit: [], security: hostile });
-const hostileLabels = hostileScore.parts.map((p) => p.label);
-check("mint authority deducts 15", hostileScore.parts.find((p) => p.label === "Mint authority set")?.points === 15);
-check("freeze authority deducts 10", hostileScore.parts.find((p) => p.label === "Freeze authority set")?.points === 10);
-check("danger flag deducts 10", hostileLabels.some((l) => l.startsWith("RugCheck danger flag")));
-check("missing security moves nothing", !exitScore({ exit: [], security: null }).parts.some((p) => p.label.includes("authority")));
+// 2. Security deductions live in Bear Strength, not in Exit Health:
+// a set mint authority is a case against holding, not an exit cost.
+const cleanBear = bearStrength({ exit: [], security: clean });
+check("clean security moves nothing", !cleanBear.parts.some((p) => p.label.includes("authority") || p.label.includes("RugCheck")));
+const hostileBear = bearStrength({ exit: [], security: hostile });
+const hostileLabels = hostileBear.parts.map((p) => p.label);
+check("mint authority adds 15 to bear strength", hostileBear.parts.find((p) => p.label === "Mint authority set")?.points === 15);
+check("freeze authority adds 10 to bear strength", hostileBear.parts.find((p) => p.label === "Freeze authority set")?.points === 10);
+check("danger flag adds 10 to bear strength", hostileLabels.some((l) => l.startsWith("RugCheck danger flag")));
+check("missing security moves nothing", !bearStrength({ exit: [], security: null }).parts.some((p) => p.label.includes("authority")));
+const hostileExit = exitScore({ exit: [], security: hostile });
+check("security does not move Exit Health", hostileExit.score === 100 && hostileExit.parts.length === 0);
 
 // 3. Per-risk confidence: pool-level figures give Medium, token-level High.
 function mockClient({ tokenLiquidity, tokenVolume, poolReserve, poolVolume }) {

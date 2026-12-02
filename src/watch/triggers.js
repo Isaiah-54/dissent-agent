@@ -56,17 +56,32 @@ export function evaluateTriggers(verdict, prev = {}, policy = DEFAULT_POLICY) {
     });
   }
 
-  // Holder triggers need holder snapshots, which the Pro top-holders
-  // endpoint will supply. Until then the trigger is armed, never fired.
-  triggers.push({
-    id: "top_holder_sell",
-    label: "Top holder selling",
-    threshold: "top-10 share falls 5pp vs previous",
-    current: null,
-    fired: false,
-    armed: !f.top10SharePct,
-    action: "alert + Blink",
-  });
+  // Holder selling: the top 10 holders owned less of the supply at this
+  // check than at the last one. A fall of 5 points or more means big
+  // holders have been selling into the market. The holder figures are
+  // live now (the Pro top holders endpoint returns the share directly),
+  // so this trigger fires on real data. A missing holder figure on
+  // either side means no comparison, never a fire.
+  if (Number.isFinite(f.top10SharePct) && Number.isFinite(p.top10SharePct)) {
+    const drop = p.top10SharePct - f.top10SharePct;
+    triggers.push({
+      id: "top_holder_sell",
+      label: "Top holder selling",
+      threshold: "top-10 share falls 5pp vs previous",
+      current: Math.round(drop * 100) / 100,
+      fired: drop >= 5,
+      action: "alert + Blink",
+    });
+  } else {
+    triggers.push({
+      id: "top_holder_sell",
+      label: "Top holder selling",
+      threshold: "top-10 share falls 5pp vs previous",
+      current: null,
+      fired: false,
+      action: "alert + Blink",
+    });
+  }
 
   return triggers;
 }

@@ -15,6 +15,21 @@ import { loadOrCreateWallet } from "./wallet.js";
 
 const DEVNET_RPC = "https://api.devnet.solana.com";
 
+// Cap a derisk to the remaining daily budget. The daily cap is a
+// limiter, not just a gate: if the position is bigger than the budget
+// left, the percentage shrinks so the derisked value never exceeds
+// what is left for the day. Returns the effective percentage and the
+// USD value it derisks, or pct 0 when the remainder is too small to
+// derisk at all. Pure, so the budget math is testable without a wallet.
+export function cappedPct({ positionUsd, pct, remainingUsd }) {
+  if (!Number.isFinite(positionUsd) || positionUsd <= 0) return { pct, usdValue: null, capped: false };
+  const wanted = (positionUsd * pct) / 100;
+  if (wanted <= remainingUsd) return { pct, usdValue: Math.round(wanted * 100) / 100, capped: false };
+  const reduced = Math.floor((remainingUsd / positionUsd) * 100);
+  if (reduced < 1) return { pct: 0, usdValue: 0, capped: true };
+  return { pct: reduced, usdValue: remainingUsd, capped: true };
+}
+
 export function loadPolicy(path = "policy.json") {
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -24,7 +39,7 @@ function todaySpent(log) {
   return log.filter((e) => e.date === today).reduce((s, e) => s + (e.usdValue || 0), 0);
 }
 
-export async function executeDerisk({ mint, trigger, policy, keypairPath = "agent-wallet.json", dryRun = false }) {
+export async function executeDerisk({ mint, trigger, policy, keypairPath = "agent-wallet.json", dryRun = false, positionUsd = null }) {
   if (!policy.enabled) return { ok: false, refused: "policy.enabled is false — armed mode is off" };
   if (policy.network !== "devnet") return { ok: false, refused: `refused: network is ${policy.network}, armed mode only runs on devnet` };
 
@@ -34,22 +49,28 @@ export async function executeDerisk({ mint, trigger, policy, keypairPath = "agen
   const spent = todaySpent(log);
   const remaining = policy.maxUsdPerDay - spent;
   if (remaining <= 0) return { ok: false, refused: `daily cap reached: $${spent} of $${policy.maxUsdPerDay} already derisked today` };
+  // When the caller knows the position value, the daily cap limits
+  // this derisk to the budget left, shrinking the percentage instead
+  // of letting one derisk spend past it. Without a position value the
+  // gate above is all that applies, and the log records no USD value.
+  const cap = cappedPct({ positionUsd, pct: policy.maxDeriskPctPerTrigger, remainingUsd: remaining });
+  if (cap.pct < 1) return { ok: false, refused: `daily cap almost reached: only $${remaining} of $${policy.maxUsdPerDay} left today` };
 
   const wallet = loadOrCreateWallet(keypairPath);
   const pubkey = wallet.publicKey.toBase58();
 
   const built = await buildDeriskTx({
     mint,
-    pct: policy.maxDeriskPctPerTrigger,
+    pct: cap.pct,
     userPublicKey: pubkey,
     rpcUrl: DEVNET_RPC,
     outputMint: USDC_DEVNET,
   });
   if (built.error) return { ok: false, refused: `could not build derisk: ${built.error}` };
 
-  const usdValue = null; // priced by the caller from the verdict snapshot when available
+  const usdValue = cap.usdValue;
   if (dryRun) {
-    return { ok: true, dryRun: true, pubkey, transactionLength: built.transaction.length, message: built.message };
+    return { ok: true, dryRun: true, pubkey, transactionLength: built.transaction.length, message: built.message, pct: cap.pct, usdValue, capped: cap.capped };
   }
 
   const connection = new Connection(DEVNET_RPC, "confirmed");
@@ -61,7 +82,7 @@ export async function executeDerisk({ mint, trigger, policy, keypairPath = "agen
     at: new Date().toISOString(),
     mint,
     trigger: trigger?.id ?? "manual",
-    pct: policy.maxDeriskPctPerTrigger,
+    pct: cap.pct,
     usdValue,
     signature,
   });

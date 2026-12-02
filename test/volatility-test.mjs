@@ -1,8 +1,8 @@
 // Unit tests for Gap 1: price instability feeds the score.
-// Pure exitScore checks (thresholds, boundaries, null figures, the BONK
-// live-data guard), plus an investigate() run with a mock client whose
-// 30 day closes fall hard and swing daily, proving the risk fires, the
-// facts carry the flip, and the memo says so.
+// Pure bearStrength checks (thresholds, boundaries, null figures, the
+// BONK live-data guard), plus an investigate() run with a mock client
+// whose 30 day closes fall hard and swing daily, proving the risk
+// fires, the facts carry the flip, and the memo says so.
 // Run: node test/volatility-test.mjs
 import { investigate, exitScore, bearStrength, bestCaseFor, caseAgainst, historyStats } from "../src/agent/dissent.js";
 
@@ -15,37 +15,37 @@ const check = (name, cond) => {
 const fig = (over = {}) => ({ liquidityUsd: 1000000, exit: [], ...over });
 const part = (parts, label) => parts.find((p) => p.label === label);
 
-// 1. Both legs fire at the top tier.
+// 1. Both legs fire at the top tier: instability adds to Bear Strength.
 {
-  const e = exitScore(fig({ drawdown30dPct: 55, volatility30dPct: 10 }));
-  check("drawdown 55 and vol 10 score 82", e.score === 82);
-  check("drawdown part is 10", part(e.parts, "30 day drawdown")?.points === 10);
-  check("swings part is 8", part(e.parts, "Daily price swings")?.points === 8);
+  const b = bearStrength(fig({ drawdown30dPct: 55, volatility30dPct: 10 }));
+  check("drawdown 55 and vol 10 bear strength is 18", b.score === 18);
+  check("drawdown part is 10", part(b.parts, "30 day drawdown")?.points === 10);
+  check("swings part is 8", part(b.parts, "Daily price swings")?.points === 8);
 }
 // 2. Lower tiers.
 {
-  const e = exitScore(fig({ drawdown30dPct: 35 }));
-  check("drawdown 35 scores 95", e.score === 95 && part(e.parts, "30 day drawdown")?.points === 5);
-  const v = exitScore(fig({ volatility30dPct: 6 }));
-  check("vol 6 scores 96", v.score === 96 && part(v.parts, "Daily price swings")?.points === 4);
+  const b = bearStrength(fig({ drawdown30dPct: 35 }));
+  check("drawdown 35 bear strength is 5", b.score === 5 && part(b.parts, "30 day drawdown")?.points === 5);
+  const v = bearStrength(fig({ volatility30dPct: 6 }));
+  check("vol 6 bear strength is 4", v.score === 4 && part(v.parts, "Daily price swings")?.points === 4);
 }
-// 3. Boundaries: the line itself does not deduct.
+// 3. Boundaries: the line itself does not add.
 {
-  check("drawdown exactly 50 is the lower tier", exitScore(fig({ drawdown30dPct: 50 })).score === 95);
-  check("drawdown exactly 30 deducts nothing", exitScore(fig({ drawdown30dPct: 30 })).score === 100);
-  check("vol exactly 8 is the lower tier", exitScore(fig({ volatility30dPct: 8 })).score === 96);
-  check("vol exactly 5 deducts nothing", exitScore(fig({ volatility30dPct: 5 })).score === 100);
+  check("drawdown exactly 50 is the lower tier", bearStrength(fig({ drawdown30dPct: 50 })).score === 5);
+  check("drawdown exactly 30 adds nothing", bearStrength(fig({ drawdown30dPct: 30 })).score === 0);
+  check("vol exactly 8 is the lower tier", bearStrength(fig({ volatility30dPct: 8 })).score === 4);
+  check("vol exactly 5 adds nothing", bearStrength(fig({ volatility30dPct: 5 })).score === 0);
 }
 // 4. Below the lines, and missing figures, never move the score.
 {
-  const e = exitScore(fig({ drawdown30dPct: 25, volatility30dPct: 4 }));
-  check("drawdown 25 and vol 4 deduct nothing", e.score === 100 && e.parts.length === 0);
-  const n = exitScore(fig({ drawdown30dPct: null, volatility30dPct: undefined }));
-  check("null history figures deduct nothing", n.score === 100 && n.parts.length === 0);
+  const b = bearStrength(fig({ drawdown30dPct: 25, volatility30dPct: 4 }));
+  check("drawdown 25 and vol 4 add nothing", b.score === 0 && b.parts.length === 0);
+  const n = bearStrength(fig({ drawdown30dPct: null, volatility30dPct: undefined }));
+  check("null history figures add nothing", n.score === 0 && n.parts.length === 0);
 }
 // 5. BONK live-data guard: the real BONK numbers (drawdown 7.63,
 // daily swings 4.84, turnover 5.99, top 10 at 40.57%) must not pick up
-// a new deduction, so the score stays exactly where it was.
+// a new deduction, so the scores stay exactly where they were.
 {
   const bonk = fig({
     liquidityUsd: 1427291,
@@ -56,9 +56,9 @@ const part = (parts, label) => parts.find((p) => p.label === label);
     exit: [{ sizeUsd: 1000, receivedUsd: 1004.2, shortfallPct: -0.42 }],
   });
   const e = exitScore(bonk);
-  check("BONK score still 84", e.score === 84);
+  check("BONK exit health is 92", e.score === 92);
   check("BONK bear strength still 16", bearStrength(bonk).score === 16);
-  check("BONK has no instability parts", !part(e.parts, "30 day drawdown") && !part(e.parts, "Daily price swings"));
+  check("BONK has no instability parts", !part(bearStrength(bonk).parts, "30 day drawdown") && !part(bearStrength(bonk).parts, "Daily price swings"));
 }
 // 6. Near the lines, the best case names the instability.
 {
@@ -197,7 +197,7 @@ import { verdictPage } from "../src/web/pages.js";
       caseAgainst: "The price fell 80.77% from its 30 day peak and moves 10.5% a day on average. The exit quote is a snapshot that may not hold by the time you sell.",
       couldNotVerify: [],
       calls: [],
-      bearStrength: { score: 18, label: "Almost no way out", parts: [{ label: "30 day drawdown", points: 10 }, { label: "Daily price swings", points: 8 }] },
+      bearStrength: { score: 18, label: "Almost no case against holding", parts: [{ label: "30 day drawdown", points: 10 }, { label: "Daily price swings", points: 8 }] },
     },
     {}
   );

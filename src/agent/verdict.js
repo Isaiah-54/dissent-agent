@@ -2,6 +2,7 @@
 // No model needed: every line comes from sourced figures. The LLM prose
 // layer, when wired, only rewrites these lines — it never adds a number.
 // Visible text carries no hyphens or dashes, matching the website copy.
+import { dataConfidence } from "./dissent.js";
 const usd = (n) =>
   n === null || n === undefined || Number.isNaN(Number(n))
     ? "unknown"
@@ -58,6 +59,22 @@ export function renderVerdict(v) {
       ? ` (${bs.parts.map((p) => (p.points == null ? p.label.toLowerCase() : `${p.label.toLowerCase()} ${p.points}`)).join(", ")})`
       : " (no deductions)";
     L.push(`Bear strength ${bs.score}/100: ${bs.label}${parts}`);
+  }
+  if (v.exitScore) {
+    const parts = v.exitScore.parts?.length
+      ? ` (${v.exitScore.parts.map((p) => (p.points == null ? p.label.toLowerCase() : `${p.label.toLowerCase()} ${p.points}`)).join(", ")})`
+      : " (no deductions)";
+    L.push(`Exit health ${v.exitScore.score}/100: ${v.exitScore.label}${parts}`);
+  }
+  // Old saved verdicts have no stored confidence: compute it from the
+  // stored figures, same formula, so the line reads the same.
+  const dc = v.dataConfidence ?? (v.figures ? dataConfidence(v.figures) : null);
+  if (dc) {
+    const parts = dc.parts?.length
+      ? ` (${dc.parts.map((p) => `${p.label.toLowerCase()} ${p.points}`).join(", ")})`
+      : "";
+    const missing = dc.missing?.length ? ` Missing: ${dc.missing.join(", ")}.` : "";
+    L.push(`Data confidence ${dc.score}/100: ${dc.label}${parts}.${missing}`);
   }
   if (Array.isArray(f.history30d) && f.history30d.length >= 2) {
     const h = f.history30d.map(Number).filter(Number.isFinite);

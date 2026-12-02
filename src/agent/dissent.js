@@ -153,26 +153,11 @@ export async function investigate(client, mint, opts = {}) {
     const quoteResults = await Promise.all(
       sizes.map((size) => sellQuote({ mint, decimals, usdSize: size, priceUsd }))
     );
-    quoteResults.forEach((q, i) => {
-      const size = sizes[i];
-      if (q?.call) calls.push(q.call);
-      if (q?.ok) {
-        const receivedUsd = q.outUsd * solPrice;
-        figures.exit.push({
-          sizeUsd: size,
-          receivedUsd: Math.round(receivedUsd * 100) / 100,
-          shortfallPct: Math.round(((size - receivedUsd) / size) * 10000) / 100,
-          priceImpactPct: q.priceImpactPct,
-          route: q.route,
-        });
-      } else if ((q?.error || "").includes("NO_ROUTES_FOUND")) {
-        // Jupiter definitively has no route to sell this token right now.
-        // That is a verified fact, not a missing one — it becomes a risk.
-        figures.noExitRoute = true;
-      } else {
-        couldNotVerify.push(`exit quote for $${size} (${q?.error ?? "?"})`);
-      }
-    });
+    const built = buildExitFigures(sizes, quoteResults, solPrice);
+    for (const q of quoteResults) if (q?.call) calls.push(q.call);
+    figures.exit = built.exit;
+    if (built.noExitRoute) figures.noExitRoute = true;
+    for (const f of built.failed) couldNotVerify.push(`exit quote for $${f.size} (${f.error})`);
   } else {
     couldNotVerify.push("exit quotes (price, decimals or SOL price missing)");
   }
@@ -311,6 +296,7 @@ export async function investigate(client, mint, opts = {}) {
     calls,
     exitScore: exitScore(figures),
     bearStrength: bearStrength(figures),
+    dataConfidence: dataConfidence(figures),
   };
 }
 
@@ -471,13 +457,43 @@ export function historyStats(closes) {
   };
 }
 
-// Exit score: 0 to 100, how easily you can leave. 100 is a free exit;
+// Exit figures from Jupiter quote results: what selling each size
+// actually returns, in USD. Pure arithmetic on the quote outputs and
+// the live SOL price, so the money math is testable without the network.
+// A quote that returns more than the spot value is a gain (negative
+// shortfall), not an error. NO_ROUTES_FOUND is a verified fact — no
+// route to sell — not a missing figure. Any other quote failure is a
+// missing figure for that size.
+export function buildExitFigures(sizes, quoteResults, solPrice) {
+  const exit = [];
+  const failed = [];
+  let noExitRoute = false;
+  quoteResults.forEach((q, i) => {
+    const size = sizes[i];
+    if (q?.ok) {
+      const receivedUsd = q.outUsd * solPrice;
+      exit.push({
+        sizeUsd: size,
+        receivedUsd: Math.round(receivedUsd * 100) / 100,
+        shortfallPct: Math.round(((size - receivedUsd) / size) * 10000) / 100,
+        priceImpactPct: q.priceImpactPct,
+        route: q.route,
+      });
+    } else if ((q?.error || "").includes("NO_ROUTES_FOUND")) {
+      noExitRoute = true;
+    } else {
+      failed.push({ size, error: q?.error ?? "?" });
+    }
+  });
+  return { exit, noExitRoute, failed };
+}
+
+// Exit Health: 0 to 100, how easily you can leave. 100 is a free exit;
 // 0 is no exit at all. The formula is Dissent's judgment, not a market
-// fact: the $10,000 exit shortfall costs up to 40 points, concentration,
-// thin liquidity, price instability and security flags cost the rest.
-// A 30 day drawdown above 50% costs 10, above 30% costs 5; daily price
-// swings above 8% cost 8, above 5% cost 4. Documented in
-// ARCHITECTURE.md.
+// fact: the $10,000 exit shortfall costs up to 40 points, high turnover
+// and thin liquidity cost the rest. Concentration, price instability
+// and security are NOT exit costs: they belong to Bear Strength, the
+// independent case against holding. Documented in ARCHITECTURE.md.
 // The parts are the deductions that built the score, so the verdict page
 // can show the working instead of just the number.
 export function exitScore(figures) {
@@ -499,13 +515,6 @@ export function exitScore(figures) {
     parts.push({ label: "Volume above liquidity", points: 8 });
     s -= 8;
   }
-  if (figures.top10SharePct > 50) {
-    parts.push({ label: "Concentration", points: 15 });
-    s -= 15;
-  } else if (figures.top10SharePct > 30) {
-    parts.push({ label: "Concentration", points: 8 });
-    s -= 8;
-  }
   // A missing liquidity figure is not thin liquidity: null must not
   // move the score. It is already listed in couldNotVerify.
   if (Number.isFinite(figures.liquidityUsd)) {
@@ -516,52 +525,6 @@ export function exitScore(figures) {
       parts.push({ label: "Thin liquidity", points: 10 });
       s -= 10;
     }
-  }
-  // Price instability: the exit quote is a snapshot, and a token whose
-  // price fell hard from its 30 day peak or swings several percent a
-  // day may not trade at the quoted price by the time a sale lands.
-  // The lines are set where the move stops looking like ordinary
-  // memecoin noise: a 30% drawdown is a broken trend, 5% daily swings
-  // are a rough ride, and the top tiers (50% drawdown, 8% daily) are
-  // the kind of instability that strands sellers. A missing history
-  // figure moves nothing, same as a missing liquidity figure.
-  const dd = Number(figures.drawdown30dPct);
-  if (Number.isFinite(dd)) {
-    if (dd > 50) {
-      parts.push({ label: "30 day drawdown", points: 10 });
-      s -= 10;
-    } else if (dd > 30) {
-      parts.push({ label: "30 day drawdown", points: 5 });
-      s -= 5;
-    }
-  }
-  const vol = Number(figures.volatility30dPct);
-  if (Number.isFinite(vol)) {
-    if (vol > 8) {
-      parts.push({ label: "Daily price swings", points: 8 });
-      s -= 8;
-    } else if (vol > 5) {
-      parts.push({ label: "Daily price swings", points: 4 });
-      s -= 4;
-    }
-  }
-  // Security, from the RugCheck report only. A set mint authority means
-  // supply can grow; a set freeze authority means accounts can be
-  // frozen; a danger-level flag is a named risk from the report. Warn
-  // level flags do not move the score. A missing report moves nothing.
-  const secFig = figures.security;
-  if (secFig?.mintAuthoritySet) {
-    parts.push({ label: "Mint authority set", points: 15 });
-    s -= 15;
-  }
-  if (secFig?.freezeAuthoritySet) {
-    parts.push({ label: "Freeze authority set", points: 10 });
-    s -= 10;
-  }
-  const danger = (secFig?.risks || []).filter((r) => r.level === "danger");
-  for (const d of danger.slice(0, 2)) {
-    parts.push({ label: `RugCheck danger flag: ${d.name}`, points: 10 });
-    s -= 10;
   }
   s = Math.max(0, Math.min(100, Math.round(s)));
   const label =
@@ -577,14 +540,138 @@ export function exitScore(figures) {
   return { score: s, label, parts };
 }
 
-// Bear strength: the exit score inverted, so the number points the same
-// way as the name. 100 is the strongest case against holding (no way
-// out); 0 is no case at all (a free exit). Same formula, same parts, the
-// label is the exit the score describes. The exit score stays internal:
-// the pages show bear strength, and the portfolio ranks by it, strongest
-// first. An earlier version showed the exit score number under the
-// "Bear strength" name, which read backwards; this inversion fixes it.
+// Bear Strength: 0 to 100, how strong the evidence against holding is.
+// 100 is the strongest case (no way out at all); 0 is no case. This is
+// an INDEPENDENT calculation from the evidence, not 100 minus Exit
+// Health: a token can be easy to leave and still have a strong case
+// against it (concentrated holders, a live mint authority), and a token
+// can be hard to leave with no case beyond the exit itself. Each
+// pillar contributes capped points, so no single figure decides the
+// number alone. Missing figures contribute nothing: a missing holder
+// report is not dispersed holders, and a missing security report is
+// not a clean token.
 export function bearStrength(figures) {
-  const e = exitScore(figures);
-  return { score: 100 - e.score, label: e.label, parts: e.parts ?? [] };
+  if (figures.noExitRoute) return { score: 100, label: "No way out", parts: [{ label: "No route to sell", points: null }] };
+  let s = 0;
+  const parts = [];
+  if (figures.top10SharePct > 50) {
+    parts.push({ label: "Concentration", points: 15 });
+    s += 15;
+  } else if (figures.top10SharePct > 30) {
+    parts.push({ label: "Concentration", points: 8 });
+    s += 8;
+  }
+  // Security, from the RugCheck report only. A set mint authority means
+  // supply can grow; a set freeze authority means accounts can be
+  // frozen; a danger-level flag is a named risk from the report. Warn
+  // level flags add nothing. A missing report adds nothing.
+  const secFig = figures.security;
+  if (secFig?.mintAuthoritySet) {
+    parts.push({ label: "Mint authority set", points: 15 });
+    s += 15;
+  }
+  if (secFig?.freezeAuthoritySet) {
+    parts.push({ label: "Freeze authority set", points: 10 });
+    s += 10;
+  }
+  const danger = (secFig?.risks || []).filter((r) => r.level === "danger");
+  for (const d of danger.slice(0, 2)) {
+    parts.push({ label: `RugCheck danger flag: ${d.name}`, points: 10 });
+    s += 10;
+  }
+  // Price instability: the exit quote is a snapshot, and a token whose
+  // price fell hard from its 30 day peak or swings several percent a
+  // day may not trade at the quoted price by the time a sale lands.
+  // The lines are set where the move stops looking like ordinary
+  // memecoin noise: a 30% drawdown is a broken trend, 5% daily swings
+  // are a rough ride, and the top tiers (50% drawdown, 8% daily) are
+  // the kind of instability that strands sellers. A missing history
+  // figure adds nothing, same as a missing liquidity figure.
+  const dd = Number(figures.drawdown30dPct);
+  if (Number.isFinite(dd)) {
+    if (dd > 50) {
+      parts.push({ label: "30 day drawdown", points: 10 });
+      s += 10;
+    } else if (dd > 30) {
+      parts.push({ label: "30 day drawdown", points: 5 });
+      s += 5;
+    }
+  }
+  const vol = Number(figures.volatility30dPct);
+  if (Number.isFinite(vol)) {
+    if (vol > 8) {
+      parts.push({ label: "Daily price swings", points: 8 });
+      s += 8;
+    } else if (vol > 5) {
+      parts.push({ label: "Daily price swings", points: 4 });
+      s += 4;
+    }
+  }
+  if (figures.turnover24h > 10) {
+    parts.push({ label: "Volume above liquidity", points: 15 });
+    s += 15;
+  } else if (figures.turnover24h > 5) {
+    parts.push({ label: "Volume above liquidity", points: 8 });
+    s += 8;
+  }
+  s = Math.max(0, Math.min(100, Math.round(s)));
+  const label =
+    s >= 80
+      ? "Strong case against holding"
+      : s >= 60
+        ? "Real case against holding"
+        : s >= 40
+          ? "Some case against holding"
+          : s >= 20
+            ? "Weak case against holding"
+            : "Almost no case against holding";
+  return { score: s, label, parts };
+}
+
+// Data Confidence: 0 to 100, how complete the evidence behind the
+// verdict is. Six evidence sources, each weighted by how much the
+// verdict leans on it. A source counts when it was fetched live in
+// this investigation; a source that failed to fetch counts as missing,
+// never as clean. Missing data never reads as zero risk: the metrics
+// that depend on a missing figure say so by contributing nothing, and
+// this number drops instead. The verdict lists exactly which sources
+// are missing.
+export const CONFIDENCE_SOURCES = [
+  { id: "token", label: "Token figures", weight: 20 },
+  { id: "pool", label: "Pool figures", weight: 15 },
+  { id: "holders", label: "Holder figures", weight: 15 },
+  { id: "security", label: "RugCheck report", weight: 15 },
+  { id: "history", label: "30 day history", weight: 15 },
+  { id: "exit", label: "Exit quotes", weight: 20 },
+];
+export function dataConfidence(figures) {
+  const f = figures || {};
+  const present = {
+    token: Number.isFinite(f.priceUsd) && f.priceUsd > 0,
+    pool: f.deepestPool != null,
+    holders: Number.isFinite(f.top10SharePct),
+    security: f.security != null,
+    history: Array.isArray(f.history30d) && f.history30d.length >= 2,
+    exit: Array.isArray(f.exit) && f.exit.length > 0,
+  };
+  const parts = [];
+  const missing = [];
+  let s = 0;
+  for (const src of CONFIDENCE_SOURCES) {
+    if (present[src.id]) {
+      parts.push({ label: src.label, points: src.weight });
+      s += src.weight;
+    } else {
+      missing.push(src.label);
+    }
+  }
+  const label =
+    s >= 80
+      ? "Solid evidence"
+      : s >= 60
+        ? "Most evidence present"
+        : s >= 40
+          ? "Some evidence missing"
+          : "Most evidence missing";
+  return { score: s, label, parts, missing };
 }

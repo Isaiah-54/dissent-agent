@@ -11,10 +11,34 @@ Track: **AI Agents** — Long Tail, CoinGecko API x Superteam, 1–15 Dec 2026.
 ## The loop
 
 1. **Investigate** — price history, liquidity and exit depth, holder concentration, volume, drawdown and volatility, plus security flags from RugCheck (mint and freeze authority, risk score, named risks). All live data.
-2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and the bear strength score with its breakdown. Every risk shows a confidence (High when every figure came from a live call at token level, Medium when a figure fell back to pool level data). No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk. The memo paragraph is written by Gemini (free tier) from the structured numbers when `GEMINI_API_KEY` is set; without a key, or if the model fails, the structured text ships instead.
+2. **Verdict** — the bear case as a memo: the argument against holding, the key numbers, the three facts that would prove you wrong, and three independent scores with their breakdowns (Exit Health, Bear Strength, Data Confidence). Every risk shows a confidence (High when every figure came from a live call at token level, Medium when a figure fell back to pool level data). No number without a citation. A figure that cannot be sourced is listed under what could not be verified; it never becomes a risk. The memo paragraph is written by Gemini (free tier) from the structured numbers when `GEMINI_API_KEY` is set; without a key, or if the model fails, the structured text ships instead.
 3. **Watch** — the agent sets its own triggers from the verdict (top holder sells, liquidity drops, volume dries up) and keeps watching: every investigation is watched automatically, `GET /api/watch` re-investigates on a schedule and records alerts, and `/track-record` shows every verdict then vs now.
 4. **Act** — a trigger fires: alert + a Blink that derisks in one click. Armed mode: the agent derisks itself, within your policy.
 5. **Publish** — the verdict goes up as a shareable note, so the dissent is on the record.
+
+## Scoring: three independent metrics
+
+The verdict shows three numbers, each computed on its own from the live figures, each with its parts breakdown on the page. They are independent on purpose: a token can be easy to leave and still have a strong case against it.
+
+- **Exit Health (100 = easy to exit):** start at 100. The $10,000 exit shortfall costs 4 points per percent, capped at 40. 24h turnover above 10x liquidity costs 15, above 5x costs 8. Liquidity below $10,000 costs 20, below $100,000 costs 10. No route to sell at all scores 0. Labels: 80+ Easy to leave, 60+ Leaving costs a little, 40+ Leaving costs you, 20+ Hard to leave, below 20 Almost no way out.
+- **Bear Strength (100 = strong evidence against holding):** start at 0 and add. Top 10 accounts above 50% adds 15, above 30% adds 8. A set mint authority adds 15, a set freeze authority adds 10, each danger level RugCheck flag adds 10 (up to two). A 30 day drawdown above 50% adds 10, above 30% adds 5. Daily price swings above 8% add 8, above 5% add 4. Turnover above 10x adds 15, above 5x adds 8. No route to sell at all scores 100. Labels: 80+ Strong case against holding, 60+ Real case against holding, 40+ Some case against holding, 20+ Weak case against holding, below 20 Almost no case against holding. The portfolio ranks by this number, strongest first.
+- **Data Confidence (100 = complete, reliable evidence):** six weighted sources. Token figures 20, pool figures 15, holder figures 15, RugCheck report 15, 30 day history 15, exit quotes 20. A source counts when it was fetched live in this investigation; a missing source lowers the number and is named on the page. Labels: 80+ Solid evidence, 60+ Most evidence present, 40+ Some evidence missing, below 40 Most evidence missing.
+
+A missing figure never moves a score: a null liquidity is not thin liquidity, a missing security report is not a clean token, a missing history figure is not price stability, and a missing pillar is listed under what could not be verified. Missing data never reads as zero risk: the metrics that depend on a missing figure say so by contributing nothing, and Data Confidence drops instead.
+
+## Working, simulated and incomplete
+
+What works live, what is simulated, and what is not built — stated plainly, so a judge can tell the difference.
+
+**Working live:** investigation from CoinGecko Pro, Jupiter exit quotes and RugCheck; the three metric scores with parts breakdowns; the adversarial memo and the three kill facts; the autonomous watch (triggers, alerts, downgrades, track record with then vs now and strengthened or weakened on each re-check); the portfolio ranking by bear strength; the Blink derisk (the user signs in their own wallet); the Vercel KV store for watch persistence; the shareable verdict note.
+
+**Simulated or demonstration only:** the armed auto-derisk runs on devnet with play money against a live quote — a paper trade, not a Jupiter swap, because Jupiter is mainnet only. Simulated watch events (used in drills and tests) are tagged "simulated" on the page and never mixed with real ones. The demo video shows a live site, not a staged one.
+
+**Incomplete or not built:** in page wallet connect (the portfolio takes a pasted address; the Blink connects inside the Action); a post-signing transaction signature and explorer link after a Blink derisk (the Action returns the transaction to sign; the site does not yet show the result); comparable tokens (same-category comparison was in the early plan and is not in the product); honeypot and sell-tax checks, contract verification and look-alike detection (not built); price predictions and buy recommendations (deliberately not built — the agent argues one side only).
+
+## Assessment for judges
+
+Dissent does one job and proves it with receipts: CoinGecko tells you the price, Dissent tells you whether you can leave. The proof case is a thin fresh token where CoinGecko shows a price and Jupiter finds no route to sell at all — the verdict says so and scores it 100 bear strength. Every figure in a verdict traces to a live call with a timestamp, every score shows its working, and the track record keeps the misses: when the bear case weakens by 10 points or more, the page says Dissent was wrong, with the numbers and the date. The watch is the part that keeps working after the verdict: it re-investigates on a schedule, fires on liquidity, volume, exit cost and holder selling, and skips a run whose evidence is too broken to trust. The honest limits are the armed mode (devnet paper trade, clearly labelled) and the missing in-page wallet connect. Usefulness is the bet: a trader who checks the exit before the entry.
 
 ## How CoinGecko API is used
 

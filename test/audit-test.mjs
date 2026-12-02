@@ -142,6 +142,9 @@ const prevLastRun = await readLastRun(store);
 // pollute real watch state and record false downgrades — as happened
 // on 2 Dec, when this section wrote mock 0s into the GOAT, POPCAT and
 // MOODENG entries and recorded downgrades that never happened.
+// The mock must also clear Data Confidence 40 (pool + holder + history
+// figures present), or the degraded-data guard skips every mint and
+// the run checks nothing.
 import { readWatchEntry as readEntryForAudit, writeWatchEntry as writeEntryForAudit } from "../src/agent/store.js";
 const prevEntries = {};
 for (const m of prevList) {
@@ -157,10 +160,34 @@ try {
   await writeWatchList(store, [MINT, ...prevList.filter((m) => m !== MINT)]);
   const mockClient = {
     token: async () => ({ ok: true, data: { data: { attributes: { name: "Audit", symbol: "AUDIT", price_usd: null, decimals: 9, market_cap_usd: null, fdv_usd: null, volume_usd: { h24: 200000 }, total_reserve_in_usd: 100000, total_supply: "1000000000" } } }, call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() } }),
-    tokenPools: async () => ({ ok: true, data: { data: [] }, call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() } }),
-    topHolders: async () => ({ ok: false, status: 404, call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() } }),
+    tokenPools: async () => ({
+      ok: true,
+      data: {
+        data: [
+          {
+            attributes: {
+              address: "POOL1111111111111111111111111111111111111111",
+              dex_id: "raydium",
+              reserve_in_usd: 100000,
+              volume_usd: { h24: 200000 },
+              price_change_percentage: { h24: -2 },
+            },
+          },
+        ],
+      },
+      call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() },
+    }),
+    topHolders: async () => ({
+      ok: true,
+      data: { data: { attributes: { holders: Array.from({ length: 10 }, () => ({ percentage: 1 })) } } },
+      call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() },
+    }),
     call: async () => ({ data: { solana: { usd: 200 } }, call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() } }),
-    poolOHLCV: async () => ({ ok: true, data: { data: { attributes: { ohlcv_list: [] } } }, call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() } }),
+    poolOHLCV: async () => ({
+      ok: true,
+      data: { data: { attributes: { ohlcv_list: Array.from({ length: 30 }, (_, i) => [0, 0, 0, 0, 1 + i * 0.01]) } } },
+      call: { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() },
+    }),
   };
   const run = await runWatch(mockClient, store, { minIntervalMs: 0 });
   check("watch reports watched count", run.watched >= 1 && run.checked >= 1);

@@ -5,6 +5,8 @@
 // is inline so the pages work identically on localhost and on Vercel.
 // All user-visible text is en-GB.
 
+import { dataConfidence } from "../agent/dissent.js";
+
 export function esc(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -145,6 +147,14 @@ h2.section{font-family:Georgia,'Times New Roman',serif;font-size:24px;margin:36p
 .scorecard .num{font-family:Georgia,'Times New Roman',serif;font-size:32px;font-weight:700;margin:0}
 .scorecard .word{font-weight:700;margin:0}
 .scorecard.low .num,.scorecard.low .word{color:#B42318}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 20px}
+.metric{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 18px}
+.metric .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5C6470;margin:0 0 2px}
+.metric .num{font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:700;margin:0}
+.metric .word{font-weight:700;margin:6px 0 0}
+.metric .small{margin:8px 0 0}
+.simtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#5C6470;border:1px solid #5C6470;border-radius:999px;padding:2px 8px;margin-left:8px}
+@media (max-width:560px){.metrics{grid-template-columns:1fr}}
 .chart{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 20px;margin:0 0 20px}
 .chart h3{font-family:Georgia,'Times New Roman',serif;font-size:19px;margin:0 0 8px}
 .chart svg{width:100%;height:auto;display:block}
@@ -262,7 +272,8 @@ function accountabilitySection(entries) {
         const thenBs = first?.bearStrength;
         const nowBs = last?.bearStrength ?? e.bearStrength?.score;
         const alertCount = (e.alerts || []).length;
-        return `<li><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a> — bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now, ${alertCount} alert${alertCount === 1 ? "" : "s"}</li>`;
+        const move = first && last && e.history?.length > 1 ? bearMoveText(first, last) : null;
+        return `<li><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a> — bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now, ${alertCount} alert${alertCount === 1 ? "" : "s"}${move ? ` · ${esc(move)}` : ""}</li>`;
       })
       .join("")}</ul><p><a href="/track-record">See the full track record</a></p>`;
   } else {
@@ -349,6 +360,35 @@ function bsOf(v) {
   return { score: 100 - v.exitScore.score, label: v.exitScore.label, parts: v.exitScore.parts ?? [] };
 }
 
+// Data Confidence for a verdict. Old saved verdicts carry no stored
+// confidence; compute it from the stored figures, same formula, so the
+// line reads the same.
+function dcOf(v) {
+  if (!v) return null;
+  if (v.dataConfidence) return v.dataConfidence;
+  if (!v.figures) return null;
+  return dataConfidence(v.figures);
+}
+
+// The bear case, then vs now, from recorded snapshots only: whether
+// the case strengthened or weakened between two checks, with the dates.
+// Never a prediction, only the two recorded numbers.
+function pointsWord(n) {
+  return n === 1 ? "1 point" : `${n} points`;
+}
+function bearMoveText(first, last) {
+  if (first?.bearStrength == null || last?.bearStrength == null) return null;
+  const diff = last.bearStrength - first.bearStrength;
+  if (diff > 0) return `The bear case strengthened by ${pointsWord(diff)}, from ${first.bearStrength} on ${fmtTime(first.at)} to ${last.bearStrength} on ${fmtTime(last.at)}.`;
+  if (diff < 0) return `The bear case weakened by ${pointsWord(Math.abs(diff))}, from ${first.bearStrength} on ${fmtTime(first.at)} to ${last.bearStrength} on ${fmtTime(last.at)}.`;
+  return `The bear case is unchanged at ${last.bearStrength}, first recorded on ${fmtTime(first.at)} and last checked on ${fmtTime(last.at)}.`;
+}
+
+// A simulated event is labelled, never mixed silently with real ones.
+function simTag(item) {
+  return item?.simulated ? ` <span class="simtag">simulated</span>` : "";
+}
+
 // The score breakdown as plain text: the deductions that built the
 // number, or "no deductions" on a clean pass.
 function scorePartsText(parts) {
@@ -356,6 +396,26 @@ function scorePartsText(parts) {
   return parts
     .map((p) => (p.points == null ? p.label.toLowerCase() : `${p.label.toLowerCase()} ${p.points}`))
     .join(", ");
+}
+
+// The three independent metrics as dashboard cards, each with its
+// parts breakdown. Exit Health is how easily you can leave; Bear
+// Strength is the independent case against holding; Data Confidence
+// is how complete the evidence is, with the missing sources named.
+function metricsSection(v, bs) {
+  const eh = v.exitScore;
+  const dc = dcOf(v);
+  if (!bs && !eh && !dc) return "";
+  const card = (title, metric, note) => {
+    if (!metric) return "";
+    return `<div class="metric"><p class="lbl">${esc(title)}</p><p class="num">${esc(String(metric.score))} / 100</p><p class="word">${esc(metric.label)}</p><p class="small muted">${esc(note)}</p></div>`;
+  };
+  const ehNote = eh ? `Exit health ${eh.score} out of 100: ${scorePartsText(eh.parts)}.` : "";
+  const bsNote = bs ? `Bear strength ${bs.score} out of 100: ${scorePartsText(bs.parts)}.` : "";
+  const dcNote = dc
+    ? `Data confidence ${dc.score} out of 100: ${dc.parts?.length ? scorePartsText(dc.parts) : "no evidence sources present"}.${dc.missing?.length ? ` Missing: ${dc.missing.join(", ")}.` : ""}`
+    : "";
+  return `<div class="metrics">${card("Exit health", eh, ehNote)}${card("Bear strength", bs, bsNote)}${card("Data confidence", dc, dcNote)}</div>`;
 }
 
 function figureGrid(f) {
@@ -424,7 +484,7 @@ export function verdictPage(v, { shareUrl, blink, watch } = {}) {
 <h1 class="wordmark" style="font-size:34px">${esc(f.name ?? v.mint)}${sym ? ` <span class="muted" style="font-size:22px">(${esc(sym)})</span>` : ""}</h1>
 <p class="mono small muted break">Mint ${esc(v.mint)}</p>
 ${v.resolvedFrom ? `<p class="small muted">Resolved ${esc(v.resolvedFrom)} to this mint.</p>` : ""}
-${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${bs ? `<div class="scorecard${bs.score > 60 ? " low" : ""}"><div><p class="lbl">Bear strength</p><p class="num">${esc(String(bs.score))} / 100</p></div><p class="word">${esc(bs.label)}</p></div><p class="small muted">Bear strength ${esc(String(bs.score))} out of 100: ${esc(scorePartsText(bs.parts))}.</p>` : ""}`;
+${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${metricsSection(v, bs)}`;
   body += figureGrid(f);
   if (f.top10SharePct != null) {
     body += `<p class="small muted">Top 10 accounts are token accounts, which can include pools, exchanges and contracts, not necessarily 10 people.</p>`;
@@ -486,7 +546,7 @@ function downgradeBlock(name, downgrades) {
   const rows = downgrades
     .map(
       (d) =>
-        `<p>Bear strength fell from ${esc(String(d.from))}${d.fromLabel ? ` (${esc(d.fromLabel)})` : ""} to ${esc(String(d.to))}${d.toLabel ? ` (${esc(d.toLabel)})` : ""} on ${esc(fmtTime(d.at))}, a fall of ${esc(String(d.drop))} points.</p>`
+        `<p>Bear strength fell from ${esc(String(d.from))}${d.fromLabel ? ` (${esc(d.fromLabel)})` : ""} to ${esc(String(d.to))}${d.toLabel ? ` (${esc(d.toLabel)})` : ""} on ${esc(fmtTime(d.at))}, a fall of ${esc(String(d.drop))} points.${simTag(d)}</p>`
     )
     .join("");
   return `<div class="warncard"><h3>Dissent was wrong about ${esc(name)}</h3>${rows}<p>The earlier bear case was too strong, and the record keeps the miss.</p></div>`;
@@ -502,6 +562,8 @@ function watchSection(watch) {
   let html = `<h2 class="section">Dissent is watching this token</h2><p class="section-sub">The verdict's facts became monitoring rules. The watch investigates this token again on a schedule and records an alert when a trigger fires.</p>`;
   if (first?.bearStrength != null && last?.bearStrength != null && history.length > 1) {
     html += `<p>Bear strength was ${esc(String(first.bearStrength))} at the verdict, ${esc(String(last.bearStrength))} now.</p>`;
+    const move = bearMoveText(first, last);
+    if (move) html += `<p>${esc(move)}</p>`;
     // Then vs now on the watched numbers, from the stored snapshots.
     const changes = [];
     const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -523,7 +585,7 @@ function watchSection(watch) {
     html += `<ul class="plain">${alerts
       .map(
         (a) =>
-          `<li><strong>${esc(a.label)}</strong>${a.bearStrength != null ? ` · bear strength ${esc(String(a.bearStrength))} then` : ""} · ${esc(fmtTime(a.at))}</li>`
+          `<li><strong>${esc(a.label)}</strong>${a.bearStrength != null ? ` · bear strength ${esc(String(a.bearStrength))} then` : ""} · ${esc(fmtTime(a.at))}${simTag(a)}</li>`
       )
       .join("")}</ul>`;
   } else if (last?.at) {
@@ -569,9 +631,25 @@ export function trackRecordPage(entries, lastRun) {
         const nowBs = last?.bearStrength ?? e.bearStrength?.score;
         const alertCount = (e.alerts || []).length;
         const sym = shownSymbol(e.name, e.symbol);
+        const move = first && last && e.history.length > 1 ? bearMoveText(first, last) : null;
+        // Per re-check, from the recorded snapshots only: how the bear
+        // case moved at each check after the verdict.
+        const rechecks = (e.history || []).slice(1).map((snap, i) => {
+          const prevSnap = e.history[i];
+          if (prevSnap?.bearStrength == null || snap?.bearStrength == null) return null;
+          const diff = snap.bearStrength - prevSnap.bearStrength;
+          const word = diff > 0 ? `strengthened by ${pointsWord(diff)}` : diff < 0 ? `weakened by ${pointsWord(Math.abs(diff))}` : "unchanged";
+          return `<li>Re-check on ${esc(fmtTime(snap.at))}: bear strength ${esc(String(snap.bearStrength))}, ${word} since ${esc(fmtTime(prevSnap.at))}.${simTag(snap)}</li>`;
+        }).filter(Boolean);
+        const recentAlerts = (e.alerts || []).slice(0, 3).map(
+          (a) => `<li><strong>${esc(a.label)}</strong>${a.bearStrength != null ? ` · bear strength ${esc(String(a.bearStrength))} then` : ""} · ${esc(fmtTime(a.at))}${simTag(a)}</li>`
+        ).join("");
         return `<div class="card"><h2><a href="/investigate?mint=${esc(e.mint)}">${esc(e.name ?? e.symbol ?? e.mint)}</a>${sym ? ` <span class="muted" style="font-size:16px">(${esc(sym)})</span>` : ""}</h2>
 <p>Bear strength ${thenBs != null ? esc(String(thenBs)) : "unknown"} at the verdict, ${nowBs != null ? esc(String(nowBs)) : "unknown"} now.</p>
+${move ? `<p>${esc(move)}</p>` : ""}
+${rechecks.length ? `<ul class="plain">${rechecks.join("")}</ul>` : ""}
 ${downgradeBlock(e.name ?? e.symbol ?? e.mint, e.downgrades)}
+${recentAlerts ? `<ul class="plain">${recentAlerts}</ul>` : ""}
 <p class="small muted">${alertCount} alert${alertCount === 1 ? "" : "s"} · last checked ${e.updatedAt ? esc(fmtTime(e.updatedAt)) : "unknown"}</p></div>`;
       })
       .join("");

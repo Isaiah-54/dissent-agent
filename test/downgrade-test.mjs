@@ -1,6 +1,6 @@
 // Unit tests for Gap 2: the "Dissent was wrong" downgrade display.
 // Pure detectDowngrade checks, a store round trip, a runWatch run where
-// the bear strength falls 35 points (downgrade recorded, no duplicate
+// the bear strength falls 15 points (downgrade recorded, no duplicate
 // on a flat re-check), and the render on the verdict page and the track
 // record. The mock client returns no price, so no Jupiter call ever
 // happens; the test is deterministic and touches no network except the
@@ -106,11 +106,19 @@ check("track record shows the fall", trackHtml.includes("a fall of 35 points"));
 const cleanHtml = trackRecordPage([{ ...entryWithDowngrade, downgrades: [] }], "2026-12-02T10:00:00.000Z");
 check("no downgrade means no admission", !cleanHtml.includes("Dissent was wrong"));
 
-// 4. runWatch: bear strength 35 in scenario A, 0 in scenario B. The
+// 4. runWatch: bear strength 15 in scenario A, 0 in scenario B. The
 // run records one downgrade and the bear strength move alert; a flat
 // re-check records no second downgrade.
 const call = { id: "mock", endpoint: "mock", url: "mock", at: new Date().toISOString() };
 const scenario = { liquidity: 5000, volume: 200000 };
+// Holder figures are present (top 10 own 10%, below every line), so
+// Data Confidence clears 40 and the degraded-data guard lets the run
+// record.
+const holdersOk = {
+  ok: true,
+  data: { data: { attributes: { holders: Array.from({ length: 10 }, () => ({ percentage: 1 })) } } },
+  call,
+};
 const mockClient = {
   token: async () => ({
     ok: true,
@@ -148,7 +156,7 @@ const mockClient = {
     },
     call,
   }),
-  topHolders: async () => ({ ok: false, status: 404, call }),
+  topHolders: async () => holdersOk,
   call: async () => ({ data: { solana: { usd: 200 } }, call }),
   poolOHLCV: async () => ({
     ok: true,
@@ -172,7 +180,7 @@ for (const m of prevList) {
 }
 try {
   const verdictA = await investigate(mockClient, MINT);
-  check("scenario A bear strength is 35", verdictA?.bearStrength?.score === 35);
+  check("scenario A bear strength is 15", verdictA?.bearStrength?.score === 15);
   await watchVerdict(verdictA, store);
   await writeWatchList(store, [MINT, ...prevList.filter((m) => m !== MINT)]);
   scenario.liquidity = 1000000;
@@ -182,8 +190,8 @@ try {
   const entryB = await readWatchEntry(store, MINT);
   check("entry has one downgrade", (entryB?.downgrades || []).length === 1);
   const d = (entryB?.downgrades || [])[0];
-  check("downgrade is 35 to 0", d?.from === 35 && d?.to === 0 && d?.drop === 35);
-  check("downgrade keeps the labels", d?.fromLabel === "Leaving costs a little" && d?.toLabel === "Easy to leave");
+  check("downgrade is 15 to 0", d?.from === 15 && d?.to === 0 && d?.drop === 15);
+  check("downgrade keeps the labels", d?.fromLabel === "Almost no case against holding" && d?.toLabel === "Almost no case against holding");
   check("downgrade has a timestamp", typeof d?.at === "string" && d.at.length > 10);
   check("history grew to two snapshots", (entryB?.history || []).length === 2);
   const flat = await runWatch(mockClient, store, { minIntervalMs: 0 });
@@ -196,7 +204,7 @@ try {
   await watchVerdict(verdictB, store);
   const entryD = await readWatchEntry(store, MINT);
   check("manual re-investigation keeps the downgrade", (entryD?.downgrades || []).length === 1);
-  check("downgrade still 35 to 0 after re-investigation", entryD?.downgrades?.[0]?.from === 35 && entryD?.downgrades?.[0]?.to === 0);
+  check("downgrade still 15 to 0 after re-investigation", entryD?.downgrades?.[0]?.from === 15 && entryD?.downgrades?.[0]?.to === 0);
 } finally {
   await writeWatchList(store, prevList);
   if (prevLastRun) await writeLastRun(store, prevLastRun);

@@ -1,6 +1,6 @@
 // Unit tests for the adversarial memo: the best available bear case
 // (bestCaseFor) and the one paragraph argument (caseAgainst). No network:
-// fixtures are hand computed from the exitScore formula.
+// fixtures are hand computed from the three-metric formulas.
 // Run: node --test test/memo-test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -26,9 +26,9 @@ const clean = {
   change30dPct: 2,
 };
 
-test("exitScore is unchanged: BONK-like figures score 90, Easy to leave", () => {
+test("exitScore is exit only: BONK-like figures score 98, Easy to leave", () => {
   const s = exitScore(bonkLike);
-  assert.equal(s.score, 90);
+  assert.equal(s.score, 98);
   assert.equal(s.label, "Easy to leave");
 });
 
@@ -87,27 +87,25 @@ test("exitScore lists the deductions that built it", () => {
   const s = exitScore(bonkLike);
   assert.deepEqual(
     s.parts.map((p) => [p.label, p.points]),
-    [
-      ["Exit cost", 2],
-      ["Concentration", 8],
-    ]
+    [["Exit cost", 2]]
   );
   const noRoute = exitScore({ noExitRoute: true });
   assert.equal(noRoute.score, 0);
   assert.deepEqual(noRoute.parts, [{ label: "No route to sell", points: null }]);
 });
 
-test("bearStrength is the exit score inverted, so the number reads the same way as the name", () => {
+test("bearStrength is an independent case against holding, not 100 minus Exit Health", () => {
   const b = bearStrength(bonkLike);
-  assert.equal(b.score, 10);
-  assert.equal(b.label, "Easy to leave");
+  assert.equal(b.score, 8);
+  assert.equal(b.label, "Almost no case against holding");
   assert.deepEqual(
     b.parts.map((p) => [p.label, p.points]),
-    [
-      ["Exit cost", 2],
-      ["Concentration", 8],
-    ]
+    [["Concentration", 8]]
   );
+  // The two numbers are independent: Exit Health 98 and Bear Strength 8
+  // add to 106, not 100. A token can be easy to leave and still have a
+  // case against it.
+  assert.equal(b.score + exitScore(bonkLike).score, 106);
   const worst = bearStrength({ noExitRoute: true });
   assert.equal(worst.score, 100);
   assert.equal(worst.label, "No way out");
