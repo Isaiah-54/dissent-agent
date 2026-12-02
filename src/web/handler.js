@@ -6,6 +6,10 @@
 // Routes:
 //   GET  /                                  landing
 //   GET  /investigate?mint=                 run the investigation, show the verdict
+//        mint is a Solana mint address or a ticker (e.g. BONK); an optional
+//        size= USD amount adds a "your amount" exit quote.
+//   GET  /portfolio?address=                rank a wallet's holdings by exit score
+//        address is a Solana wallet address (read-only, no connection).
 //   GET  /verdict/<file>                    a published verdict
 //   GET  /icon.png  |  /favicon.ico         the Dissent mark
 //   GET  /api/actions/derisk?mint=&pct=    Blink action metadata
@@ -17,8 +21,10 @@ import { fileURLToPath } from "node:url";
 import { buildActionGet, buildDeriskTx } from "../solana/blink.js";
 import { createClient } from "../coingecko/client.js";
 import { investigate } from "../agent/dissent.js";
+import { resolveInput, looksLikeMint } from "../agent/resolve.js";
+import { investigatePortfolio } from "../agent/portfolio.js";
 import { publishVerdict } from "../agent/publish.js";
-import { landingPage, howItWorksPage, verdictPage, verdictTextPage, errorPage } from "./pages.js";
+import { landingPage, howItWorksPage, verdictPage, verdictTextPage, portfolioPage, errorPage } from "./pages.js";
 import { iconBuffer } from "./icon.js";
 
 const RPC_URL = process.env.SOLANA_RPC || "https://api.mainnet-beta.solana.com";
@@ -87,11 +93,32 @@ export async function handleRequest(req, res) {
     }
 
     if (pathname === "/investigate" && req.method === "GET") {
-      const mint = url.searchParams.get("mint");
-      if (!mint) return sendHtml(res, 400, errorPage(400, "No token given", "Paste a Solana token mint on the home page and Dissent will argue against buying it."));
-      const verdict = await investigate(await getClient(), mint);
+      const input = url.searchParams.get("mint");
+      if (!input) return sendHtml(res, 400, errorPage(400, "No token given", "Paste a Solana token mint or ticker on the home page and Dissent will argue against buying it."));
+      const client = await getClient();
+      let resolved;
+      try {
+        resolved = await resolveInput(client, input);
+      } catch (e) {
+        if (e.code === "NOT_FOUND") {
+          return sendHtml(res, 400, errorPage(400, "Token not found", `${e.message} Try the mint address instead.`));
+        }
+        if (e.code === "SEARCH_FAILED") {
+          return sendHtml(res, 500, errorPage(500, "Search failed", `${e.message}`));
+        }
+        throw e;
+      }
+      const mint = resolved.mint;
+      const sizeParam = url.searchParams.get("size");
+      const sizeUsd = sizeParam ? Number(sizeParam) : undefined;
+      const verdict = await investigate(client, mint, { sizeUsd });
       if (!verdict.ok) {
         return sendHtml(res, 500, errorPage(500, "Investigation failed", verdict.error || "The investigation could not run. Please try again."));
+      }
+      if (resolved.resolvedFrom) {
+        verdict.resolvedFrom = resolved.resolvedFrom;
+        verdict.resolvedName = resolved.resolvedName;
+        if (resolved.citations?.length) verdict.calls = [...resolved.citations, ...verdict.calls];
       }
       const pub = publishVerdict(verdict);
       const blink = buildActionGet({
@@ -101,6 +128,20 @@ export async function handleRequest(req, res) {
         baseUrl: baseUrl(req),
       });
       return sendHtml(res, 200, verdictPage(verdict, { shareUrl: pub.url, blink }));
+    }
+
+    if (pathname === "/portfolio" && req.method === "GET") {
+      const address = (url.searchParams.get("address") ?? "").trim();
+      if (!address || !looksLikeMint(address)) {
+        return sendHtml(res, 400, errorPage(400, "No wallet given", "Paste a Solana wallet address on the home page and Dissent will rank its holdings."));
+      }
+      let result;
+      try {
+        result = await investigatePortfolio(await getClient(), address);
+      } catch (e) {
+        return sendHtml(res, 500, errorPage(500, "Portfolio check failed", `Dissent could not read this wallet: ${String(e?.message ?? e).slice(0, 200)}`));
+      }
+      return sendHtml(res, 200, portfolioPage(address, result));
     }
 
     if (pathname.startsWith("/verdict/") && req.method === "GET") {

@@ -35,6 +35,15 @@ const changeWord = (n) => {
   return "0%";
 };
 
+// Price with enough precision for tiny token prices: "$0.00000216".
+const fmtPrice = (n) => {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "unknown";
+  const v = Number(n);
+  if (v >= 1000) return `$${Math.round(v).toLocaleString("en-US")}`;
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  return `$${Number(v.toPrecision(3))}`;
+};
+
 export function renderVerdict(v) {
   if (!v?.ok) return `DISSENT: ${v?.mint ?? "?"}\nInvestigation failed: ${v?.error ?? "unknown"}\n`;
   const f = v.figures || {};
@@ -43,18 +52,30 @@ export function renderVerdict(v) {
   L.push(
     `Price $${f.priceUsd} · Market cap ${usd(f.marketCapUsd)} · Liquidity ${usd(f.liquidityUsd)} · 24h volume ${usd(f.volume24hUsd)} · 30d ${changeWord(f.change30dPct)}`
   );
+  if (v.exitScore) L.push(`Exit score ${v.exitScore.score}/100: ${v.exitScore.label}`);
+  if (Array.isArray(f.history30d) && f.history30d.length >= 2) {
+    const h = f.history30d.map(Number).filter(Number.isFinite);
+    if (h.length >= 2) {
+      L.push(`Price, last 30 days: low ${fmtPrice(Math.min(...h))}, high ${fmtPrice(Math.max(...h))}`);
+    }
+  }
   L.push("");
   if (v.risks?.length) {
     L.push("THE BEAR CASE: why you might be wrong:");
     for (const r of v.risks) {
       L.push(`${r.rank}. ${r.title}`);
       for (const fig of r.figures) L.push(`   • ${fig.label}: ${fig.value}`);
+      if (r.flipsIf) L.push(`   • Flips if: ${r.flipsIf}`);
     }
     L.push("");
-    L.push("THE THREE FACTS THAT WOULD PROVE YOU WRONG:");
-    for (const r of v.risks) L.push(`• ${r.title}`);
   } else {
     L.push("THE BEAR CASE: no sourced risk fired. This token passes the checks Dissent can verify. That is not a buy recommendation, it is an absence of evidence against it.");
+    L.push("");
+  }
+  if (v.facts?.length) {
+    L.push("THE THREE FACTS THAT WOULD PROVE YOU WRONG:");
+    for (const fact of v.facts) L.push(`• ${fact}`);
+    L.push("");
   }
   L.push("");
   if (v.couldNotVerify?.length) {

@@ -102,6 +102,14 @@ export function createClient({ apiKey, viaHelper } = {}) {
       }),
     tokenPrice: (mint) => call(`/onchain/simple/networks/solana/token_price/${mint}`),
     topHolders: (mint) => call(`/onchain/networks/solana/tokens/${mint}/top_holders`),
+    searchPools: (q) => call(`/onchain/search/pools`, { query: q }),
+    // Prices for many mints in one call, normalised to { [mint]: { usd } }.
+    // Pro: /simple/token_price/solana (up to 100 addresses).
+    tokenPrices: (mints) =>
+      call(`/simple/token_price/solana`, {
+        contract_addresses: mints.join(","),
+        vs_currencies: "usd",
+      }),
     // ---- Coin reads ----
     search: (q) => call(`/search`, { query: q }),
     coinMarkets: (ids) =>

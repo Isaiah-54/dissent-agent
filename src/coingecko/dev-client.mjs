@@ -40,6 +40,20 @@ export const devClient = {
   tokenPrice: (mint) => gt(`/networks/solana/tokens/${mint}`),
   topHolders: async () => ({ ok: false, status: 404, error: "no top_holders on public GT" }),
   newPools: () => gt(`/networks/solana/new_pools`),
+  searchPools: (q) => gt(`/search/pools?query=${encodeURIComponent(q)}`),
+  // Prices for many mints in one call, normalised to the Pro shape
+  // { [mint]: { usd } }. GT multi caps at 30 addresses; the caller chunks.
+  tokenPrices: async (mints) => {
+    const r = await gt(`/networks/solana/tokens/multi/${mints.join(",")}`);
+    if (!r?.ok) return r;
+    const map = {};
+    for (const t of r.data?.data ?? []) {
+      const mint = String(t?.id ?? "").replace(/^solana_/, "");
+      const price = Number(t?.attributes?.price_usd);
+      if (mint && Number.isFinite(price)) map[mint] = { usd: price };
+    }
+    return { ok: true, data: map, call: r.call };
+  },
 };
 
 export const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";

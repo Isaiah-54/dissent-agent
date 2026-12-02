@@ -17,7 +17,7 @@ function attr(res) {
   return res?.ok ? res.data?.data?.attributes ?? null : null;
 }
 
-export async function investigate(client, mint) {
+export async function investigate(client, mint, opts = {}) {
   const calls = [];
   const couldNotVerify = [];
   const note = (res) => {
@@ -108,7 +108,17 @@ export async function investigate(client, mint) {
   const solPrice = Number(sol?.data?.solana?.usd) || null;
   figures.exit = [];
   if (priceUsd && Number.isFinite(decimals) && solPrice) {
-    for (const size of SIZES) {
+    // Standard exit sizes, plus the user's own amount when given (the
+    // "what does MY bag get if I sell now" check). Validated: $10 to $1M.
+    const sizes = [...SIZES];
+    const customSize = Number(opts.sizeUsd);
+    if (Number.isFinite(customSize) && customSize >= 10 && customSize <= 1000000) {
+      const s = Math.round(customSize);
+      if (!sizes.includes(s)) sizes.push(s);
+      sizes.sort((a, b) => a - b);
+      figures.yourSizeUsd = s;
+    }
+    for (const size of sizes) {
       const q = await sellQuote({ mint, decimals, usdSize: size, priceUsd });
       if (q?.call) calls.push(q.call);
       if (q?.ok) {
@@ -142,6 +152,9 @@ export async function investigate(client, mint) {
       const last = candles[candles.length - 1][4];
       figures.change30dPct = Math.round(((last - first) / first) * 10000) / 100;
       figures.candles30d = candles.length;
+      // The close series, for the verdict page chart. Order only matters;
+      // the chart spaces the points evenly across 30 days.
+      figures.history30d = candles.map((c) => Number(c[4])).filter((n) => Number.isFinite(n));
     } else {
       couldNotVerify.push("30d price history");
     }
@@ -152,8 +165,10 @@ export async function investigate(client, mint) {
   const risks = [];
   if (figures.noExitRoute) {
     risks.push({
+      id: "noExitRoute",
       rank: 0,
       title: "No way out right now: no route to sell",
+      flipsIf: "Jupiter finds a route to sell.",
       figures: [
         { label: "Jupiter quote for $1,000", value: "no routes found", source: "jupiter/quote" },
         { label: "deepest pool liquidity", value: `$${Math.round(figures.liquidityUsd ?? 0)}`, source: figures.liquiditySource ?? "token" },
@@ -163,8 +178,10 @@ export async function investigate(client, mint) {
   const exit10k = figures.exit.find((e) => e.sizeUsd === 10000);
   if (exit10k && exit10k.shortfallPct > 5) {
     risks.push({
+      id: "exitShortfall",
       rank: 0,
       title: "You cannot get out at the price you see",
+      flipsIf: "Selling $10,000 loses less than 5%.",
       figures: [
         { label: "selling $10,000 returns", value: `$${exit10k.receivedUsd}`, source: "jupiter/quote" },
         { label: "shortfall", value: `${exit10k.shortfallPct}%`, source: "jupiter/quote" },
@@ -174,8 +191,10 @@ export async function investigate(client, mint) {
   }
   if (figures.turnover24h && figures.turnover24h > 10) {
     risks.push({
+      id: "turnover",
       rank: 0,
       title: "Volume is far above the liquidity backing it",
+      flipsIf: "24h volume falls below 10 times liquidity.",
       figures: [
         { label: "24h volume / liquidity", value: `${Math.round(figures.turnover24h * 10) / 10}x`, source: figures.volumeSource ?? "token" },
         { label: "24h volume", value: `$${Math.round(figures.volume24hUsd)}`, source: figures.volumeSource ?? "token" },
@@ -185,12 +204,67 @@ export async function investigate(client, mint) {
   }
   if (figures.top10SharePct && figures.top10SharePct > 50) {
     risks.push({
+      id: "top10",
       rank: 0,
       title: "A few wallets own most of it",
+      flipsIf: "The top 10 holders fall below 50%.",
       figures: [{ label: "top 10 share", value: `${figures.top10SharePct}%`, source: "top_holders" }],
     });
   }
   risks.forEach((r, i) => (r.rank = i + 1));
 
-  return { mint, ok: true, figures, risks, couldNotVerify, calls };
+  return { mint, ok: true, figures, risks, facts: factsFor(figures, risks), couldNotVerify, calls, exitScore: exitScore(figures) };
+}
+
+// The three facts that would prove the bear case wrong. The flips of the
+// risks that fired, strongest first, padded with the tripwires for the
+// risks that did not fire — so the list always has three falsifiable
+// facts, even on a clean pass (there they are the conditions under which
+// a bear case would appear).
+const TRIPWIRES = {
+  noExitRoute: "Jupiter stops finding a route to sell.",
+  exitShortfall: "Selling $10,000 loses more than 5%.",
+  turnover: "24h volume rises above 10 times liquidity.",
+  top10: "The top 10 holders rise above 50%.",
+};
+function factsFor(figures, risks) {
+  const facts = [];
+  for (const r of risks.slice(0, 3)) {
+    if (r.flipsIf) facts.push(r.flipsIf);
+  }
+  const fired = new Set(risks.map((r) => r.id));
+  for (const id of ["noExitRoute", "exitShortfall", "turnover", "top10"]) {
+    if (facts.length >= 3) break;
+    if (!fired.has(id)) facts.push(TRIPWIRES[id]);
+  }
+  return facts.slice(0, 3);
+}
+
+// Exit score: 0 to 100, how easily you can leave. 100 is a free exit;
+// 0 is no exit at all. The formula is Dissent's judgment, not a market
+// fact: the $10,000 exit shortfall costs up to 40 points, concentration
+// and thin liquidity cost the rest. Documented in ARCHITECTURE.md.
+export function exitScore(figures) {
+  if (figures.noExitRoute) return { score: 0, label: "No way out" };
+  let s = 100;
+  const e10 = (figures.exit || []).find((e) => e.sizeUsd === 10000);
+  if (e10) s -= Math.min(e10.shortfallPct * 4, 40);
+  if (figures.turnover24h > 10) s -= 15;
+  else if (figures.turnover24h > 5) s -= 8;
+  if (figures.top10SharePct > 50) s -= 15;
+  else if (figures.top10SharePct > 30) s -= 8;
+  if (figures.liquidityUsd < 10000) s -= 20;
+  else if (figures.liquidityUsd < 100000) s -= 10;
+  s = Math.max(0, Math.min(100, Math.round(s)));
+  const label =
+    s >= 80
+      ? "Easy to leave"
+      : s >= 60
+        ? "Leaving costs a little"
+        : s >= 40
+          ? "Leaving costs you"
+          : s >= 20
+            ? "Hard to leave"
+            : "Almost no way out";
+  return { score: s, label };
 }

@@ -24,6 +24,8 @@ All from the CoinGecko Pro API (onchain endpoints + coin endpoints) and onchain 
 
 Borrowed from the Builder Kit's market-agent recipe and made stricter: **every figure in the verdict links to the CoinGecko call it came from.** The verdict is three ranked risks plus the single fact that would most damage the thesis, each with its number, its source, and what to watch. The agent also states what it could not verify.
 
+**Exit score (0–100): how easily you can leave.** A single number for the whole verdict, so even a clean pass says something. It is Dissent's judgment, not a market fact. No Jupiter route to sell at all scores 0 ("No way out"). Otherwise start at 100 and subtract: the $10,000 exit shortfall costs 4 points per percent, capped at 40; 24h turnover above 10x liquidity costs 15, above 5x costs 8; top-10 holders above 50% costs 15, above 30% costs 8; liquidity below $10,000 costs 20, below $100,000 costs 10. Clamped to 0–100. Labels: 80+ "Easy to leave", 60+ "Leaving costs a little", 40+ "Leaving costs you", 20+ "Hard to leave", below 20 "Almost no way out".
+
 ### 3. Watch — triggers from the verdict
 
 The agent turns its own verdict into triggers: top holder sells more than X, pool liquidity falls Y%, 24h volume drops below Z, a new mint authority appears. It polls on a schedule and keeps state, so a trigger firing is a fact, not a feeling.

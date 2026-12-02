@@ -26,6 +26,36 @@ const changeWord = (n) => {
   return "0%";
 };
 
+// Price with enough precision for tiny token prices: "$0.00000216".
+const fmtPrice = (n) => {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "unknown";
+  const v = Number(n);
+  if (v >= 1000) return `$${Math.round(v).toLocaleString("en-US")}`;
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  return `$${Number(v.toPrecision(3))}`;
+};
+
+// Inline SVG line chart of the 30 day closes. No JS, no external request.
+function historyChart(f) {
+  const pts = (f.history30d || []).filter((n) => Number.isFinite(Number(n))).map(Number);
+  if (pts.length < 2) return "";
+  const W = 600, H = 180, P = 8;
+  const min = Math.min(...pts), max = Math.max(...pts);
+  const span = max - min || 1;
+  const xy = pts.map((v, i) => {
+    const x = P + (i * (W - 2 * P)) / (pts.length - 1);
+    const y = P + (1 - (v - min) / span) * (H - 2 * P);
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  });
+  const line = xy.map(([x, y]) => `${x},${y}`).join(" ");
+  const area = `${P},${H - P} ${line} ${W - P},${H - P}`;
+  const first = pts[0], last = pts[pts.length - 1];
+  const change = f.change30dPct;
+  const changeText =
+    change === null || change === undefined ? "" : ` · 30 day change ${changeWord(change)}`;
+  return `<div class="chart"><h3>Price, last 30 days</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Price chart, last 30 days"><polygon points="${area}" fill="rgba(180,35,24,0.06)"/><polyline points="${line}" fill="none" stroke="#B42318" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg><p class="cap">From ${fmtPrice(first)} to ${fmtPrice(last)}${changeText}</p></div>`;
+}
+
 // Human time, no hyphens: "1 Dec 2026, 21:46 UTC".
 const fmtTime = (iso) => {
   try {
@@ -63,8 +93,8 @@ a{color:#B42318}
 .card p{margin:0 0 12px}
 .card p:last-child{margin-bottom:0}
 label{display:block;font-size:14px;font-weight:600;margin:0 0 6px}
-input[type=text]{width:100%;padding:14px;font-size:16px;border:1px solid #C9C2B4;border-radius:10px;background:#fff;color:#1B1E23}
-input[type=text]:focus{outline:2px solid #B42318;outline-offset:1px;border-color:#B42318}
+input[type=text],input[type=number]{width:100%;padding:14px;font-size:16px;border:1px solid #C9C2B4;border-radius:10px;background:#fff;color:#1B1E23}
+input[type=text]:focus,input[type=number]:focus{outline:2px solid #B42318;outline-offset:1px;border-color:#B42318}
 button,.btn{display:block;width:100%;padding:14px 18px;font-size:17px;font-weight:700;text-align:center;color:#fff;background:#1B1E23;border:0;border-radius:10px;cursor:pointer;text-decoration:none}
 button:disabled{opacity:.6;cursor:wait}
 button:hover:not(:disabled),.btn:hover{background:#B42318}
@@ -91,6 +121,17 @@ h2.section{font-family:Georgia,'Times New Roman',serif;font-size:24px;margin:36p
 .risk{border:1px solid #E4DED2;border-left:4px solid #B42318;border-radius:12px;background:#fff;padding:16px 18px;margin:0 0 12px}
 .risk h3{margin:0 0 6px;font-size:17px}
 .risk ul{margin:0;padding-left:18px;color:#3A4149}
+.risk .flip{font-size:14px;color:#5C6470;margin:8px 0 0}
+.scorecard{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 20px;margin:0 0 20px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.scorecard .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5C6470;margin:0 0 2px}
+.scorecard .num{font-family:Georgia,'Times New Roman',serif;font-size:32px;font-weight:700;margin:0}
+.scorecard .word{font-weight:700;margin:0}
+.scorecard.low .num,.scorecard.low .word{color:#B42318}
+.chart{border:1px solid #E4DED2;border-radius:14px;background:#fff;padding:16px 20px;margin:0 0 20px}
+.chart h3{font-family:Georgia,'Times New Roman',serif;font-size:19px;margin:0 0 8px}
+.chart svg{width:100%;height:auto;display:block}
+.chart .cap{font-size:14px;color:#5C6470;margin:8px 0 0}
+.yourtag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#B42318;border:1px solid #B42318;border-radius:999px;padding:2px 8px;margin-left:8px}
 .okcard{border:1px solid #B7E4C7;border-left:4px solid #067647;border-radius:12px;background:#ECFDF3;padding:16px 18px;margin:0 0 20px}
 .warncard{border:1px solid #FEDF89;border-left:4px solid #B54708;border-radius:12px;background:#FFFAEB;padding:16px 18px;margin:0 0 20px}
 .warncard h3,.okcard h3{margin:0 0 6px;font-size:17px}
@@ -130,7 +171,7 @@ footer{border-top:1px solid #E4DED2;margin-top:40px;padding-top:16px;font-size:1
 `;
 
 function layout({ title, body }) {
-  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/icon.png"><style>${CSS}</style></head><body><header class="site-header"><div class="site-header-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><nav class="site-nav"><a href="/how-it-works">How it works</a><a class="nav-cta" href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a></nav></div></header><div class="wrap">${body}</div><footer class="site-footer"><div class="site-footer-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><p>An AI agent for Solana. Before you buy a token, hear the case against it, with live numbers.</p><nav><a href="/">Home</a><a href="/how-it-works">How it works</a><a href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a><a href="https://github.com/Isaiah-54/dissent-agent">GitHub</a></nav><p class="fine">Data by CoinGecko API · One click derisk via Solana Actions (Blinks) · Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents track.</p></div></footer></body></html>`;
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/icon.png"><style>${CSS}</style></head><body><header class="site-header"><div class="site-header-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><nav class="site-nav"><a href="/how-it-works">How it works</a><a class="nav-cta" href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a></nav></div></header><div class="wrap">${body}</div><footer class="site-footer"><div class="site-footer-inner"><a class="brand" href="/">Dissent<span class="dot">.</span></a><p>An AI agent for Solana. CoinGecko tells you the price. Dissent tells you whether you can leave.</p><nav><a href="/">Home</a><a href="/how-it-works">How it works</a><a href="/investigate?mint=DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">Try it with BONK</a><a href="https://github.com/Isaiah-54/dissent-agent">GitHub</a></nav><p class="fine">Data by CoinGecko API · One click derisk via Solana Actions (Blinks) · Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents track.</p></div></footer></body></html>`;
 }
 
 const HOW_IT_WORKS = [
@@ -160,17 +201,25 @@ export function landingPage() {
   const body = `
 <p class="kicker">An AI agent for Solana</p>
 <h1 class="wordmark">Dissent<span class="dot">.</span></h1>
-<p class="hero">Before you buy it, hear the case against it.</p>
+<p class="hero">CoinGecko tells you the price. Dissent tells you whether you can leave.</p>
 <p class="lede">You say you are buying a token. Dissent builds the strongest bear case against it, with live numbers, then watches and acts.</p>
 <div class="card">
 <form id="mint-form" method="get" action="/investigate">
-<label for="mint">Solana token mint</label>
-<input id="mint" type="text" name="mint" placeholder="Paste a token mint, e.g. DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" spellcheck="false" autocomplete="off" required>
+<label for="mint">Solana token mint or ticker</label>
+<input id="mint" type="text" name="mint" placeholder="Paste a mint, or type a ticker like BONK" spellcheck="false" autocomplete="off" required>
+<label for="size" style="margin-top:12px">How much would you sell? (USD, optional)</label>
+<input id="size" type="number" name="size" min="10" max="1000000" step="1" placeholder="e.g. 5000" autocomplete="off">
 <p class="status" id="status" hidden>Checking live CoinGecko data. This usually takes a few seconds.</p>
 <p style="margin-top:14px"><button id="go" type="submit">Argue against it</button></p>
 </form>
 <p class="try">New here? <a href="#" id="try-bonk">Try it with BONK</a></p>
 </div>
+<div class="card"><h2>Check a whole wallet</h2><p>Paste a Solana wallet address. Dissent reads its token holdings, investigates the biggest ones, and ranks them by exit score, strongest bear case first. Read only, no wallet connection, nothing signs.</p>
+<form method="get" action="/portfolio">
+<label for="address">Solana wallet address</label>
+<input id="address" type="text" name="address" placeholder="Paste a wallet address" spellcheck="false" autocomplete="off" required>
+<p style="margin-top:14px"><button type="submit">Rank my holdings</button></p>
+</form></div>
 <div class="card"><h2>How it works</h2><p>Five steps, every time. No number without a source.</p><p><a class="btn" href="/how-it-works">See how it works</a></p></div>
 <script>
 (function(){
@@ -250,7 +299,7 @@ function exitSection(f) {
           : e.priceImpactPct < 0
             ? `price impact ${round2(Math.abs(e.priceImpactPct))}% better`
             : `price impact ${round2(e.priceImpactPct)}%`;
-      return `<div class="exit"><div class="row"><span class="amt">Selling $${esc(String(e.sizeUsd))}</span><span class="amt">returns ${usd(e.receivedUsd)}</span></div><p class="sub">${esc(shortfall)}${impact ? ` · ${esc(impact)}` : ""}${e.route?.length ? ` · via ${esc(e.route.join(", "))}` : ""}</p></div>`;
+      return `<div class="exit"><div class="row"><span class="amt">Selling $${esc(String(e.sizeUsd))}${f.yourSizeUsd === e.sizeUsd ? `<span class="yourtag">Your amount</span>` : ""}</span><span class="amt">returns ${usd(e.receivedUsd)}</span></div><p class="sub">${esc(shortfall)}${impact ? ` · ${esc(impact)}` : ""}${e.route?.length ? ` · via ${esc(e.route.join(", "))}` : ""}</p></div>`;
     })
     .join("");
   return `<h2 class="section">What selling actually returns</h2>${rows}`;
@@ -264,8 +313,10 @@ export function verdictPage(v, { shareUrl, blink } = {}) {
 <p class="kicker">Dissent verdict</p>
 <h1 class="wordmark" style="font-size:34px">${esc(f.name ?? v.mint)}${f.symbol ? ` <span class="muted" style="font-size:22px">(${esc(f.symbol)})</span>` : ""}</h1>
 <p class="mono small muted break">Mint ${esc(v.mint)}</p>
-${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}`;
+${v.resolvedFrom ? `<p class="small muted">Resolved ${esc(v.resolvedFrom)} to this mint.</p>` : ""}
+${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${v.exitScore ? `<div class="scorecard${v.exitScore.score < 40 ? " low" : ""}"><div><p class="lbl">Exit score</p><p class="num">${esc(String(v.exitScore.score))} / 100</p></div><p class="word">${esc(v.exitScore.label)}</p></div>` : ""}`;
   body += figureGrid(f);
+  body += historyChart(f);
   body += exitSection(f);
   if (v.risks?.length) {
     const risks = v.risks
@@ -273,15 +324,17 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
         (r) =>
           `<div class="risk"><h3>${esc(r.rank)}. ${esc(r.title)}</h3><ul>${(r.figures || [])
             .map((fig) => `<li>${esc(fig.label)}: <strong>${esc(fig.value)}</strong></li>`)
-            .join("")}</ul></div>`
+            .join("")}</ul>${r.flipsIf ? `<p class="flip">What would flip it: ${esc(r.flipsIf)}</p>` : ""}</div>`
       )
       .join("");
     body += `<h2 class="section">The bear case: why you might be wrong</h2>${risks}`;
-    body += `<div class="callout"><h3>The three facts that would prove you wrong</h3><ul>${v.risks
-      .map((r) => `<li>${esc(r.title)}</li>`)
-      .join("")}</ul></div>`;
   } else {
     body += `<div class="okcard"><h3>No sourced risk fired</h3><p>This token passes the checks Dissent can verify. That is not a buy recommendation, it is an absence of evidence against it.</p></div>`;
+  }
+  if (v.facts?.length) {
+    body += `<div class="callout"><h3>The three facts that would prove you wrong</h3><ul>${v.facts
+      .map((f) => `<li>${esc(f)}</li>`)
+      .join("")}</ul></div>`;
   }
   if (v.couldNotVerify?.length) {
     body += `<h2 class="section">What Dissent could not verify</h2><ul class="plain">${v.couldNotVerify
@@ -312,6 +365,50 @@ export function verdictTextPage(mdText, title) {
 <h1 class="wordmark" style="font-size:34px">${esc(heading)}</h1>
 <div class="card"><p class="break" style="white-space:pre-wrap;margin:0">${esc(rest)}</p></div>`;
   return layout({ title: `${heading} · Dissent`, body });
+}
+
+// Portfolio verdict: the wallet's holdings ranked by exit score, lowest
+// first. The top three are the strongest bear cases. Holdings whose
+// investigation failed are shown with the error, not dropped.
+export function portfolioPage(address, result) {
+  const { holdings, investigated, rest, totalValueUsd } = result;
+  const short = (m) => (m && m.length > 12 ? `${m.slice(0, 6)}…${m.slice(-4)}` : m);
+  let body = `<p class="back"><a href="/">← Dissent</a></p>
+<p class="kicker">Portfolio verdict</p>
+<h1 class="wordmark" style="font-size:34px">Your wallet, ranked by exit</h1>
+<p class="mono small muted break">${esc(address)}</p>`;
+  if (!holdings.length) {
+    body += `<div class="card"><h2>No significant holdings found</h2><p>This wallet holds no SPL tokens worth $1 or more. Dissent ranks only holdings it can price, so dust and unpriced tokens do not appear.</p></div>`;
+    return layout({ title: "Portfolio verdict · Dissent", body });
+  }
+  const worst = investigated.find((h) => h.verdict?.ok && h.verdict?.exitScore);
+  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length}.${worst ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: exit score ${worst.verdict.exitScore.score} / 100, ${esc(worst.verdict.exitScore.label.toLowerCase())}.` : ""}</p>`;
+  const top3 = investigated.filter((h) => h.verdict?.ok).slice(0, 3);
+  if (top3.length) {
+    body += `<h2 class="section">Strongest bear cases</h2>`;
+    for (const h of top3) {
+      const v = h.verdict;
+      const topRisk = v.risks?.[0];
+      const fig = topRisk?.figures?.[0];
+      const riskLine = topRisk
+        ? `<ul><li>${esc(topRisk.title)}${fig ? `: <strong>${esc(fig.value)}</strong>` : ""}</li></ul>${topRisk.flipsIf ? `<p class="flip">What would flip it: ${esc(topRisk.flipsIf)}</p>` : ""}`
+        : `<p>No sourced risk fired.</p>`;
+      body += `<div class="risk"><h3>${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Exit score ${v.exitScore.score} / 100, ${esc(v.exitScore.label)}</p>${riskLine}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+    }
+  }
+  body += `<h2 class="section">All investigated, ranked by exit score</h2>`;
+  for (const h of investigated) {
+    const v = h.verdict;
+    if (!v?.ok) {
+      body += `<div class="exit"><div class="row"><span class="amt">${esc(short(h.mint))}</span><span class="amt">worth ${usd(h.valueUsd)}</span></div><p class="sub">Could not investigate: ${esc(v?.error ?? "unknown")}</p></div>`;
+      continue;
+    }
+    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</span><span class="amt">Exit score ${v.exitScore.score} / 100</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${esc(v.exitScore.label)}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : " · No sourced risk fired"} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+  }
+  if (rest.length) {
+    body += `<h2 class="section">Also held, not investigated</h2><ul class="plain">${rest.map((h) => `<li><span class="mono">${esc(short(h.mint))}</span> · worth ${usd(h.valueUsd)}</li>`).join("")}</ul>`;
+  }
+  return layout({ title: "Portfolio verdict · Dissent", body });
 }
 
 export function errorPage(code, heading, message) {
