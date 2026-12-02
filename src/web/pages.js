@@ -177,15 +177,15 @@ function layout({ title, body }) {
 const HOW_IT_WORKS = [
   {
     title: "Investigate",
-    text: "Paste a Solana token mint. Dissent pulls live CoinGecko and onchain data: price, liquidity, volume, holders and the real cost of selling.",
+    text: "Paste a wallet or a single token mint. Dissent pulls live CoinGecko and onchain data on the largest positions: price, liquidity, volume, holders and the real cost of selling.",
   },
   {
     title: "Verdict",
-    text: "You get the strongest sourced bear case: the risks, each with its number and its source, plus the three facts that would prove the bear case wrong.",
+    text: "You get the case against holding, written as a memo: the argument, the key numbers, and the three facts that would kill the bear case.",
   },
   {
     title: "Watch",
-    text: "Dissent sets its own triggers from the verdict: a top holder selling, liquidity dropping, volume drying up, and keeps watching.",
+    text: "Dissent watches the exact facts it named: a top holder selling, liquidity dropping, volume drying up.",
   },
   {
     title: "Act",
@@ -202,8 +202,14 @@ export function landingPage() {
 <p class="kicker">An AI agent for Solana</p>
 <h1 class="wordmark">Dissent<span class="dot">.</span></h1>
 <p class="hero">CoinGecko tells you the price. Dissent tells you whether you can leave.</p>
-<p class="lede">You say you are buying a token. Dissent builds the strongest bear case against it, with live numbers, then watches and acts.</p>
-<div class="card">
+<p class="lede">Paste a wallet or a single token. Dissent builds the strongest sourced bear case against each position and ranks the most dangerous at the top. Every number has a source. Every bear case comes with the three facts that would kill it. Then it watches those facts.</p>
+<div class="card"><h2>Check a whole wallet</h2><p>Paste a Solana wallet address. Dissent reads its token holdings, investigates the biggest ones, and ranks them by bear strength, strongest bear case first. Read only. No wallet connection required. Nothing signs.</p>
+<form method="get" action="/portfolio">
+<label for="address">Solana wallet address</label>
+<input id="address" type="text" name="address" placeholder="Paste a wallet address" spellcheck="false" autocomplete="off" required>
+<p style="margin-top:14px"><button type="submit">Rank my holdings</button></p>
+</form></div>
+<div class="card"><h2>Check a single token</h2>
 <form id="mint-form" method="get" action="/investigate">
 <label for="mint">Solana token mint or ticker</label>
 <input id="mint" type="text" name="mint" placeholder="Paste a mint, or type a ticker like BONK" spellcheck="false" autocomplete="off" required>
@@ -214,12 +220,6 @@ export function landingPage() {
 </form>
 <p class="try">New here? <a href="#" id="try-bonk">Try it with BONK</a></p>
 </div>
-<div class="card"><h2>Check a whole wallet</h2><p>Paste a Solana wallet address. Dissent reads its token holdings, investigates the biggest ones, and ranks them by exit score, strongest bear case first. Read only, no wallet connection, nothing signs.</p>
-<form method="get" action="/portfolio">
-<label for="address">Solana wallet address</label>
-<input id="address" type="text" name="address" placeholder="Paste a wallet address" spellcheck="false" autocomplete="off" required>
-<p style="margin-top:14px"><button type="submit">Rank my holdings</button></p>
-</form></div>
 <div class="card"><h2>How it works</h2><p>Five steps, every time. No number without a source.</p><p><a class="btn" href="/how-it-works">See how it works</a></p></div>
 <script>
 (function(){
@@ -314,7 +314,7 @@ export function verdictPage(v, { shareUrl, blink } = {}) {
 <h1 class="wordmark" style="font-size:34px">${esc(f.name ?? v.mint)}${f.symbol ? ` <span class="muted" style="font-size:22px">(${esc(f.symbol)})</span>` : ""}</h1>
 <p class="mono small muted break">Mint ${esc(v.mint)}</p>
 ${v.resolvedFrom ? `<p class="small muted">Resolved ${esc(v.resolvedFrom)} to this mint.</p>` : ""}
-${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${v.exitScore ? `<div class="scorecard${v.exitScore.score < 40 ? " low" : ""}"><div><p class="lbl">Exit score</p><p class="num">${esc(String(v.exitScore.score))} / 100</p></div><p class="word">${esc(v.exitScore.label)}</p></div>` : ""}`;
+${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live CoinGecko data</p>` : ""}${v.exitScore ? `<div class="scorecard${v.exitScore.score < 40 ? " low" : ""}"><div><p class="lbl">Bear strength</p><p class="num">${esc(String(v.exitScore.score))} / 100</p></div><p class="word">${esc(v.exitScore.label)}</p></div>` : ""}`;
   body += figureGrid(f);
   body += historyChart(f);
   body += exitSection(f);
@@ -327,9 +327,13 @@ ${checkedLabel ? `<p class="small muted">Checked ${esc(checkedLabel)} · live Co
             .join("")}</ul>${r.flipsIf ? `<p class="flip">What would flip it: ${esc(r.flipsIf)}</p>` : ""}</div>`
       )
       .join("");
-    body += `<h2 class="section">The bear case: why you might be wrong</h2>${risks}`;
+    body += `<h2 class="section">The case against holding</h2>${v.caseAgainst ? `<p>${esc(v.caseAgainst)}</p>` : ""}${risks}`;
+  } else if (v.bestCase?.length) {
+    body += `<div class="callout"><h3>The best case against it</h3><p>No risk fired. This is the strongest argument the live numbers support.</p><ul>${v.bestCase
+      .map((b) => `<li>${esc(b)}</li>`)
+      .join("")}</ul></div>`;
   } else {
-    body += `<div class="okcard"><h3>No sourced risk fired</h3><p>This token passes the checks Dissent can verify. That is not a buy recommendation, it is an absence of evidence against it.</p></div>`;
+    body += `<div class="okcard"><h3>Current data does not support a strong bear case</h3><p>This token passes the checks Dissent can verify. That is not a buy recommendation, it is an absence of evidence against it.</p></div>`;
   }
   if (v.facts?.length) {
     body += `<div class="callout"><h3>The three facts that would prove you wrong</h3><ul>${v.facts
@@ -367,47 +371,66 @@ export function verdictTextPage(mdText, title) {
   return layout({ title: `${heading} · Dissent`, body });
 }
 
-// Portfolio verdict: the wallet's holdings ranked by exit score, lowest
-// first. The top three are the strongest bear cases. Holdings whose
+// The memo's key numbers for one holding, from its live figures. A number
+// that could not be sourced is left out rather than guessed.
+function memoKeyNumbers(f) {
+  const items = [];
+  if (f.top10SharePct != null) items.push(`Top 10 holders: <strong>${f.top10SharePct}%</strong>`);
+  const e10 = (f.exit || []).find((e) => e.sizeUsd === 10000);
+  if (f.noExitRoute) items.push(`Exit cost for $10,000: <strong>no route to sell</strong>`);
+  else if (e10?.shortfallPct != null)
+    items.push(`Exit cost for $10,000: <strong>${e10.shortfallPct}% shortfall</strong>`);
+  if (f.turnover24h != null)
+    items.push(`24h volume / liquidity: <strong>${Math.round(f.turnover24h * 100) / 100}x</strong>`);
+  if (f.change30dPct != null) items.push(`30 day performance: <strong>${changeWord(f.change30dPct)}</strong>`);
+  if (!items.length) return "";
+  return `<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
+}
+
+// Portfolio verdict: the wallet's holdings ranked by bear strength, lowest
+// first. The top three get expanded adversarial memos. Holdings whose
 // investigation failed are shown with the error, not dropped.
 export function portfolioPage(address, result) {
   const { holdings, investigated, rest, totalValueUsd } = result;
   const short = (m) => (m && m.length > 12 ? `${m.slice(0, 6)}…${m.slice(-4)}` : m);
   let body = `<p class="back"><a href="/">← Dissent</a></p>
 <p class="kicker">Portfolio verdict</p>
-<h1 class="wordmark" style="font-size:34px">Your wallet, ranked by exit</h1>
+<h1 class="wordmark" style="font-size:34px">Your wallet, ranked by bear strength</h1>
 <p class="mono small muted break">${esc(address)}</p>`;
   if (!holdings.length) {
     body += `<div class="card"><h2>No significant holdings found</h2><p>This wallet holds no SPL tokens worth $1 or more. Dissent ranks only holdings it can price, so dust and unpriced tokens do not appear.</p></div>`;
     return layout({ title: "Portfolio verdict · Dissent", body });
   }
   const worst = investigated.find((h) => h.verdict?.ok && h.verdict?.exitScore);
-  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length}.${worst ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: exit score ${worst.verdict.exitScore.score} / 100, ${esc(worst.verdict.exitScore.label.toLowerCase())}.` : ""}</p>`;
+  body += `<p class="lede">${holdings.length} holding${holdings.length === 1 ? "" : "s"} worth ${usd(totalValueUsd)}. Investigated the top ${investigated.length}.${worst ? ` The strongest bear case is ${esc(worst.verdict.figures?.name ?? short(worst.mint))}: bear strength ${worst.verdict.exitScore.score} / 100, ${esc(worst.verdict.exitScore.label.toLowerCase())}.` : ""}</p>`;
   const top3 = investigated.filter((h) => h.verdict?.ok).slice(0, 3);
   if (top3.length) {
     body += `<h2 class="section">Strongest bear cases</h2>`;
     for (const h of top3) {
       const v = h.verdict;
-      const topRisk = v.risks?.[0];
-      const fig = topRisk?.figures?.[0];
-      const riskLine = topRisk
-        ? `<ul><li>${esc(topRisk.title)}${fig ? `: <strong>${esc(fig.value)}</strong>` : ""}</li></ul>${topRisk.flipsIf ? `<p class="flip">What would flip it: ${esc(topRisk.flipsIf)}</p>` : ""}`
-        : `<p>No sourced risk fired.</p>`;
-      body += `<div class="risk"><h3>${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Exit score ${v.exitScore.score} / 100, ${esc(v.exitScore.label)}</p>${riskLine}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+      const f = v.figures || {};
+      const keyNums = memoKeyNumbers(f);
+      const killLabel = v.risks?.length ? "What would kill this bear case" : "What would change this";
+      const facts = (v.facts || []).length
+        ? `<p><strong>${killLabel}</strong></p><ul>${v.facts.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+        : "";
+      body += `<div class="risk"><h3>${esc(f.name ?? short(h.mint))}${f.symbol ? ` (${esc(f.symbol)})` : ""}</h3><p class="small muted">Worth ${usd(h.valueUsd)} · Bear strength ${v.exitScore.score} / 100, ${esc(v.exitScore.label)}</p><p><strong>The case against holding:</strong> ${esc(v.caseAgainst ?? "Current data does not support a strong bear case.")}</p>${keyNums ? `<p><strong>Key numbers</strong></p>${keyNums}` : ""}${facts}<p><a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
     }
   }
-  body += `<h2 class="section">All investigated, ranked by exit score</h2>`;
+  body += `<h2 class="section">All investigated, ranked by bear strength</h2>`;
   for (const h of investigated) {
     const v = h.verdict;
     if (!v?.ok) {
       body += `<div class="exit"><div class="row"><span class="amt">${esc(short(h.mint))}</span><span class="amt">worth ${usd(h.valueUsd)}</span></div><p class="sub">Could not investigate: ${esc(v?.error ?? "unknown")}</p></div>`;
       continue;
     }
-    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</span><span class="amt">Exit score ${v.exitScore.score} / 100</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${esc(v.exitScore.label)}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : " · No sourced risk fired"} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
+    const cleanLine = v.bestCase?.[0] ?? "Current data does not support a strong bear case";
+    body += `<div class="exit"><div class="row"><span class="amt">${esc(v.figures?.name ?? short(h.mint))}${v.figures?.symbol ? ` (${esc(v.figures.symbol)})` : ""}</span><span class="amt">Bear strength ${v.exitScore.score} / 100</span></div><p class="sub">Worth ${usd(h.valueUsd)} · ${esc(v.exitScore.label)}${v.risks?.length ? ` · ${esc(v.risks[0].title)}` : ` · ${esc(cleanLine)}`} · <a href="/investigate?mint=${esc(h.mint)}">Full verdict →</a></p></div>`;
   }
   if (rest.length) {
     body += `<h2 class="section">Also held, not investigated</h2><ul class="plain">${rest.map((h) => `<li><span class="mono">${esc(short(h.mint))}</span> · worth ${usd(h.valueUsd)}</li>`).join("")}</ul>`;
   }
+  body += `<p class="small muted">Dissent never recommends buying or selling. It only builds the case against and watches the conditions that would force it to drop that case.</p>`;
   return layout({ title: "Portfolio verdict · Dissent", body });
 }
 

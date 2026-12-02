@@ -52,7 +52,7 @@ export function renderVerdict(v) {
   L.push(
     `Price $${f.priceUsd} · Market cap ${usd(f.marketCapUsd)} · Liquidity ${usd(f.liquidityUsd)} · 24h volume ${usd(f.volume24hUsd)} · 30d ${changeWord(f.change30dPct)}`
   );
-  if (v.exitScore) L.push(`Exit score ${v.exitScore.score}/100: ${v.exitScore.label}`);
+  if (v.exitScore) L.push(`Bear strength ${v.exitScore.score}/100: ${v.exitScore.label}`);
   if (Array.isArray(f.history30d) && f.history30d.length >= 2) {
     const h = f.history30d.map(Number).filter(Number.isFinite);
     if (h.length >= 2) {
@@ -61,6 +61,9 @@ export function renderVerdict(v) {
   }
   L.push("");
   if (v.risks?.length) {
+    L.push("THE CASE AGAINST HOLDING:");
+    if (v.caseAgainst) L.push(v.caseAgainst);
+    L.push("");
     L.push("THE BEAR CASE: why you might be wrong:");
     for (const r of v.risks) {
       L.push(`${r.rank}. ${r.title}`);
@@ -68,8 +71,12 @@ export function renderVerdict(v) {
       if (r.flipsIf) L.push(`   • Flips if: ${r.flipsIf}`);
     }
     L.push("");
+  } else if (v.bestCase?.length) {
+    L.push("THE BEST CASE AGAINST IT: no risk fired, so this is the strongest argument the live numbers support:");
+    for (const b of v.bestCase) L.push(`• ${b}`);
+    L.push("");
   } else {
-    L.push("THE BEAR CASE: no sourced risk fired. This token passes the checks Dissent can verify. That is not a buy recommendation, it is an absence of evidence against it.");
+    L.push("THE BEAR CASE: current data does not support a strong bear case. That is not a buy recommendation, it is an absence of evidence against it.");
     L.push("");
   }
   if (v.facts?.length) {

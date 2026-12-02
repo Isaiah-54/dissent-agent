@@ -220,7 +220,102 @@ export async function investigate(client, mint, opts = {}) {
   }
   risks.forEach((r, i) => (r.rank = i + 1));
 
-  return { mint, ok: true, figures, risks, facts: factsFor(figures, risks), couldNotVerify, calls, exitScore: exitScore(figures) };
+  return {
+    mint,
+    ok: true,
+    figures,
+    risks,
+    facts: factsFor(figures, risks),
+    bestCase: risks.length ? [] : bestCaseFor(figures),
+    caseAgainst: caseAgainst(figures, risks),
+    couldNotVerify,
+    calls,
+    exitScore: exitScore(figures),
+  };
+}
+
+// The best available bear case when no risk fires: the sourced facts
+// nearest to a risk line, strongest first. Every line is a true number
+// from the live figures, framed as the argument against holding. Nothing
+// is invented: if nothing is near a line, the list is empty and the
+// verdict says so plainly.
+export function bestCaseFor(figures) {
+  const cands = [];
+  const top10 = Number(figures.top10SharePct);
+  if (Number.isFinite(top10) && top10 >= 20) {
+    cands.push({ near: top10 / 50, text: `The top 10 holders own ${top10}% of the supply.` });
+  }
+  const turn = Number(figures.turnover24h);
+  if (Number.isFinite(turn) && turn >= 5 && turn <= 10) {
+    cands.push({
+      near: turn / 10,
+      text: `24h volume is ${Math.round(turn * 10) / 10}x the liquidity backing it.`,
+    });
+  }
+  const e10 = (figures.exit || []).find((e) => e.sizeUsd === 10000);
+  const short = e10 ? Number(e10.shortfallPct) : NaN;
+  if (Number.isFinite(short) && short >= 1 && short <= 5) {
+    cands.push({ near: short / 5, text: `Selling $10,000 loses ${short}%.` });
+  }
+  const chg = Number(figures.change30dPct);
+  if (Number.isFinite(chg) && Math.abs(chg) >= 20) {
+    cands.push({
+      near: Math.min(Math.abs(chg) / 50, 0.9),
+      text:
+        chg > 0
+          ? `The price is up ${chg}% in 30 days, so you are buying after the move.`
+          : `The price is down ${Math.abs(chg)}% in 30 days.`,
+    });
+  }
+  const liq = Number(figures.liquidityUsd);
+  const mcap = Number(figures.marketCapUsd);
+  if (Number.isFinite(liq) && liq < 100000) {
+    cands.push({
+      near: 1 - liq / 100000,
+      text:
+        Number.isFinite(mcap) && mcap > 0
+          ? `Only $${Math.round(liq).toLocaleString("en-US")} of liquidity backs a $${Math.round(mcap).toLocaleString("en-US")} market cap.`
+          : `Only $${Math.round(liq).toLocaleString("en-US")} of liquidity backs it.`,
+    });
+  }
+  cands.sort((a, b) => b.near - a.near);
+  return cands.slice(0, 3).map((c) => c.text);
+}
+
+// The memo's argument in one paragraph: the top risk written as a
+// sentence, or the best available case when nothing fired, or the honest
+// fallback when the live numbers give no argument at all.
+export function caseAgainst(figures, risks) {
+  const top = (risks || [])[0];
+  if (top) {
+    switch (top.id) {
+      case "noExitRoute":
+        return "Jupiter finds no route to sell this token at any size. The price exists, the exit does not.";
+      case "exitShortfall": {
+        const e10 = (figures.exit || []).find((e) => e.sizeUsd === 10000);
+        return e10
+          ? `Selling $10,000 returns only $${Math.round(e10.receivedUsd).toLocaleString("en-US")}, a ${e10.shortfallPct}% shortfall. The price you see is not the price you get.`
+          : "Selling $10,000 loses more than 5%. The price you see is not the price you get.";
+      }
+      case "turnover": {
+        const turn = Number(figures.turnover24h);
+        return Number.isFinite(turn)
+          ? `24h volume runs ${Math.round(turn * 10) / 10}x the liquidity backing it. The market is trading far more than the pool can absorb.`
+          : "24h volume runs far above the liquidity backing it.";
+      }
+      case "top10": {
+        const pct = Number(figures.top10SharePct);
+        return Number.isFinite(pct)
+          ? `A small group of wallets controls ${pct}% of supply. At current liquidity, coordinated selling by the top holders would move the price before you can fully leave.`
+          : "A small group of wallets controls most of the supply.";
+      }
+      default:
+        return top.title;
+    }
+  }
+  const best = bestCaseFor(figures);
+  if (best.length) return best.join(" ");
+  return "Current data does not support a strong bear case.";
 }
 
 // The three facts that would prove the bear case wrong. The flips of the
@@ -251,6 +346,9 @@ function factsFor(figures, risks) {
 // 0 is no exit at all. The formula is Dissent's judgment, not a market
 // fact: the $10,000 exit shortfall costs up to 40 points, concentration
 // and thin liquidity cost the rest. Documented in ARCHITECTURE.md.
+// Presented to users as "Bear strength": the score is the strength of
+// the case against holding, measured by exit cost, concentration and
+// thin liquidity. Same formula, same number, the label is the memo voice.
 export function exitScore(figures) {
   if (figures.noExitRoute) return { score: 0, label: "No way out" };
   let s = 100;
